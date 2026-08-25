@@ -79,14 +79,16 @@ public class ProductionAssignmentWorkbookExportService {
         }
 
         int rowIndex = 5;
-        for (SalesOrder.Line line : data.salesOrder().lines()) {
-            writeText(sheet, rowIndex, 0, line.itemCode(), styles.value());
-            writeText(sheet, rowIndex, 1, normalizeText(line.productName(), line.itemCode()), styles.value());
-            writeText(sheet, rowIndex, 2, normalizeText(line.colorName(), ""), styles.value());
-            writeText(sheet, rowIndex, 3, normalizeText(line.colorCode(), ""), styles.value());
-            writeNumber(sheet, rowIndex, 4, DecimalSupport.two(line.orderedQty()).doubleValue(), styles.number());
-            writeNumber(sheet, rowIndex, 5, DecimalSupport.two(line.unitPrice()).doubleValue(), styles.number());
-            rowIndex++;
+        for (SalesOrder.Item item : data.salesOrder().items()) {
+            for (SalesOrder.Color color : item.colors()) {
+                writeText(sheet, rowIndex, 0, color.itemCode(), styles.value());
+                writeText(sheet, rowIndex, 1, normalizeText(item.productName(), color.itemCode()), styles.value());
+                writeText(sheet, rowIndex, 2, normalizeText(color.colorName(), ""), styles.value());
+                writeText(sheet, rowIndex, 3, normalizeText(color.colorCode(), ""), styles.value());
+                writeNumber(sheet, rowIndex, 4, DecimalSupport.two(color.orderedQty()).doubleValue(), styles.number());
+                writeNumber(sheet, rowIndex, 5, DecimalSupport.two(color.unitPrice()).doubleValue(), styles.number());
+                rowIndex++;
+            }
         }
 
         autosize(sheet, 8);

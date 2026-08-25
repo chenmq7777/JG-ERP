@@ -81,15 +81,17 @@ public class RawMaterialPurchaseWorkbookExportService {
         }
 
         List<RawMaterialPurchaseWorkbookRow> rows = new ArrayList<>();
-        for (SalesOrder.Line line : data.salesOrder().lines()) {
-            ProductionDemand demand = pollDemand(demandsByItemCode, line.itemCode());
-            BigDecimal shortageQty = demand == null
-                    ? DecimalSupport.two(line.orderedQty())
-                    : DecimalSupport.two(demand.shortageQty());
-            rows.add(new RawMaterialPurchaseWorkbookRow(
-                    normalizeText(line.productName(), line.itemCode()),
-                    plannedInputQty(shortageQty, data.lossReview().lossRate()),
-                    data.salesOrder().customerCode() + "/" + line.itemCode()));
+        for (SalesOrder.Item item : data.salesOrder().items()) {
+            for (SalesOrder.Color color : item.colors()) {
+                ProductionDemand demand = pollDemand(demandsByItemCode, color.itemCode());
+                BigDecimal shortageQty = demand == null
+                        ? DecimalSupport.two(color.orderedQty())
+                        : DecimalSupport.two(demand.shortageQty());
+                rows.add(new RawMaterialPurchaseWorkbookRow(
+                        normalizeText(item.productName(), color.itemCode()),
+                        plannedInputQty(shortageQty, data.lossReview().lossRate()),
+                        data.salesOrder().customerCode() + "/" + color.itemCode()));
+            }
         }
         return rows;
     }

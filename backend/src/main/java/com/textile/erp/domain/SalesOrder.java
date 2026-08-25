@@ -10,22 +10,36 @@ import java.util.Map;
 
 public final class SalesOrder {
 
-    public record Line(
-            String itemCode,
+    public record Item(
+            String styleNo,
+            String fabricType,
+            String yarnSpec,
+            String process,
             String productName,
+            List<Color> colors) {
+
+        public Item {
+            styleNo = styleNo == null ? "" : styleNo;
+            fabricType = fabricType == null ? "" : fabricType;
+            yarnSpec = yarnSpec == null ? "" : yarnSpec;
+            process = process == null ? "" : process;
+            productName = productName == null ? "" : productName;
+            colors = colors == null ? List.of() : List.copyOf(colors);
+        }
+    }
+
+    public record Color(
+            String itemCode,
             String colorName,
             String colorCode,
             BigDecimal orderedQty,
-            BigDecimal unitPrice) {
+            BigDecimal unitPrice,
+            BigDecimal dyeingCostTotal) {
 
-        public Line(String itemCode, BigDecimal orderedQty, BigDecimal unitPrice) {
-            this(itemCode, "", "", "", orderedQty, unitPrice);
-        }
-
-        public Line {
-            productName = productName == null ? "" : productName;
+        public Color {
             colorName = colorName == null ? "" : colorName;
             colorCode = colorCode == null ? "" : colorCode;
+            dyeingCostTotal = dyeingCostTotal == null ? DecimalSupport.zero() : dyeingCostTotal;
         }
     }
 
@@ -45,7 +59,7 @@ public final class SalesOrder {
     private final BigDecimal orderWeightKg;
     private final BigDecimal orderAmount;
     private final String remark;
-    private final List<Line> lines;
+    private final List<Item> items;
     private final Map<String, BigDecimal> deliveredQuantities;
     private LocalDate actualDeliveryDate;
     private String plannedBy;
@@ -53,8 +67,8 @@ public final class SalesOrder {
     private LocalDateTime plannedAt;
     private Status status;
 
-    public SalesOrder(String orderNo, String customerCode, String salesperson, List<Line> lines) {
-        this(orderNo, LocalDate.now(), customerCode, salesperson, null, "", lines);
+    public SalesOrder(String orderNo, String customerCode, String salesperson, List<Item> items) {
+        this(orderNo, LocalDate.now(), customerCode, salesperson, null, "", items);
     }
 
     public SalesOrder(
@@ -63,8 +77,8 @@ public final class SalesOrder {
             String customerCode,
             String salesperson,
             LocalDate deliveryDueDate,
-            List<Line> lines) {
-        this(orderNo, orderDate, customerCode, salesperson, deliveryDueDate, "", lines);
+            List<Item> items) {
+        this(orderNo, orderDate, customerCode, salesperson, deliveryDueDate, "", items);
     }
 
     public SalesOrder(
@@ -74,8 +88,8 @@ public final class SalesOrder {
             String salesperson,
             LocalDate deliveryDueDate,
             String remark,
-            List<Line> lines) {
-        this(orderNo, orderDate, customerCode, salesperson, deliveryDueDate, null, null, remark, lines);
+            List<Item> items) {
+        this(orderNo, orderDate, customerCode, salesperson, deliveryDueDate, null, null, remark, items);
     }
 
     public SalesOrder(
@@ -87,7 +101,7 @@ public final class SalesOrder {
             BigDecimal orderWeightKg,
             BigDecimal orderAmount,
             String remark,
-            List<Line> lines) {
+            List<Item> items) {
         this(
                 orderNo,
                 orderDate,
@@ -97,7 +111,7 @@ public final class SalesOrder {
                 orderWeightKg,
                 orderAmount,
                 remark,
-                lines,
+                items,
                 Map.of(),
                 Status.DRAFT,
                 null,
@@ -115,7 +129,7 @@ public final class SalesOrder {
             BigDecimal orderWeightKg,
             BigDecimal orderAmount,
             String remark,
-            List<Line> lines,
+            List<Item> items,
             Map<String, BigDecimal> deliveredQuantities,
             Status status,
             LocalDate actualDeliveryDate,
@@ -130,7 +144,7 @@ public final class SalesOrder {
         this.orderWeightKg = normalizeOptionalDecimal(orderWeightKg);
         this.orderAmount = normalizeOptionalDecimal(orderAmount);
         this.remark = remark == null ? "" : remark.trim();
-        this.lines = List.copyOf(lines);
+        this.items = List.copyOf(items);
         this.deliveredQuantities = new HashMap<>(deliveredQuantities);
         this.status = status;
         this.actualDeliveryDate = actualDeliveryDate;
@@ -148,7 +162,7 @@ public final class SalesOrder {
             BigDecimal orderWeightKg,
             BigDecimal orderAmount,
             String remark,
-            List<Line> lines,
+            List<Item> items,
             Map<String, BigDecimal> deliveredQuantities,
             Status status,
             LocalDate actualDeliveryDate,
@@ -164,7 +178,7 @@ public final class SalesOrder {
                 orderWeightKg,
                 orderAmount,
                 remark,
-                lines,
+                items,
                 deliveredQuantities,
                 status,
                 actualDeliveryDate,
@@ -205,8 +219,8 @@ public final class SalesOrder {
         return remark;
     }
 
-    public List<Line> lines() {
-        return lines;
+    public List<Item> items() {
+        return items;
     }
 
     public Status status() {
@@ -250,14 +264,13 @@ public final class SalesOrder {
     public void registerDelivery(String itemCode, BigDecimal quantity, LocalDate deliveredAt) {
         BigDecimal delivered = deliveredQuantities.getOrDefault(itemCode, DecimalSupport.zero());
         deliveredQuantities.put(itemCode, DecimalSupport.two(delivered.add(quantity)));
-        lines.stream()
-                .filter(line -> line.itemCode().equals(itemCode))
-                .findFirst()
-                .orElseThrow(() -> new IllegalArgumentException("销售订单缺少物料 " + itemCode));
+        findColor(itemCode);
 
-        boolean fullyDelivered = lines.stream().allMatch(line -> deliveredQuantities
-                .getOrDefault(line.itemCode(), DecimalSupport.zero())
-                .compareTo(line.orderedQty()) >= 0);
+        boolean fullyDelivered = items.stream()
+                .flatMap(item -> item.colors().stream())
+                .allMatch(color -> deliveredQuantities
+                        .getOrDefault(color.itemCode(), DecimalSupport.zero())
+                        .compareTo(color.orderedQty()) >= 0);
         if (fullyDelivered) {
             this.status = Status.COMPLETED;
             this.actualDeliveryDate = deliveredAt;
@@ -268,11 +281,15 @@ public final class SalesOrder {
     }
 
     public BigDecimal unitPriceOf(String itemCode) {
-        return lines.stream()
-                .filter(line -> line.itemCode().equals(itemCode))
+        return findColor(itemCode).unitPrice();
+    }
+
+    private Color findColor(String itemCode) {
+        return items.stream()
+                .flatMap(item -> item.colors().stream())
+                .filter(color -> color.itemCode().equals(itemCode))
                 .findFirst()
-                .orElseThrow(() -> new IllegalArgumentException("销售订单缺少物料 " + itemCode))
-                .unitPrice();
+                .orElseThrow(() -> new IllegalArgumentException("销售订单缺少物料 " + itemCode));
     }
 
     private BigDecimal normalizeOptionalDecimal(BigDecimal value) {

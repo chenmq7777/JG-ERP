@@ -59,8 +59,8 @@ public class SpringTextileErpFacade extends TextileErpFacade {
             String orderNo,
             String customerCode,
             String salesperson,
-            List<SalesOrder.Line> lines) {
-        return super.createSalesOrder(orderNo, customerCode, salesperson, lines);
+            List<SalesOrder.Item> items) {
+        return super.createSalesOrder(orderNo, customerCode, salesperson, items);
     }
 
     @Transactional
@@ -70,8 +70,8 @@ public class SpringTextileErpFacade extends TextileErpFacade {
             String customerCode,
             String salesperson,
             LocalDate deliveryDueDate,
-            List<SalesOrder.Line> lines) {
-        return super.createSalesOrder(orderNo, orderDate, customerCode, salesperson, deliveryDueDate, lines);
+            List<SalesOrder.Item> items) {
+        return super.createSalesOrder(orderNo, orderDate, customerCode, salesperson, deliveryDueDate, items);
     }
 
     @Transactional
@@ -82,8 +82,8 @@ public class SpringTextileErpFacade extends TextileErpFacade {
             String salesperson,
             LocalDate deliveryDueDate,
             String remark,
-            List<SalesOrder.Line> lines) {
-        return super.createSalesOrder(orderNo, orderDate, customerCode, salesperson, deliveryDueDate, remark, lines);
+            List<SalesOrder.Item> items) {
+        return super.createSalesOrder(orderNo, orderDate, customerCode, salesperson, deliveryDueDate, remark, items);
     }
 
     @Override
@@ -97,7 +97,7 @@ public class SpringTextileErpFacade extends TextileErpFacade {
             BigDecimal orderWeightKg,
             BigDecimal orderAmount,
             String remark,
-            List<SalesOrder.Line> lines) {
+            List<SalesOrder.Item> items) {
         return super.createSalesOrder(
                 orderNo,
                 orderDate,
@@ -107,7 +107,7 @@ public class SpringTextileErpFacade extends TextileErpFacade {
                 orderWeightKg,
                 orderAmount,
                 remark,
-                lines);
+                items);
     }
 
     @Override

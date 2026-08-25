@@ -107,13 +107,7 @@ public class SalesOrderExcelImportService {
                                 orderWeight,
                                 orderAmount));
                 importedOrder.mergeOrderFields(orderDate, customerName, salesperson, deliveryDueDate, orderWeight, orderAmount, rowIndex);
-                importedOrder.addLine(new SalesOrder.Line(
-                        productValue,
-                        productValue,
-                        colorName,
-                        colorCode,
-                        orderedQty,
-                        unitPrice));
+                importedOrder.addColor(productValue, colorName, colorCode, orderedQty, unitPrice);
             }
 
             if (groupedOrders.isEmpty()) {
@@ -266,7 +260,7 @@ public class SalesOrderExcelImportService {
             LocalDate deliveryDueDate,
             BigDecimal orderWeightKg,
             BigDecimal orderAmount,
-            List<SalesOrder.Line> lines) {
+            List<SalesOrder.Item> items) {
     }
 
     private static final class MutableImportedSalesOrder {
@@ -277,7 +271,7 @@ public class SalesOrderExcelImportService {
         private LocalDate deliveryDueDate;
         private BigDecimal orderWeightKg;
         private BigDecimal orderAmount;
-        private final List<SalesOrder.Line> lines = new ArrayList<>();
+        private final Map<String, List<SalesOrder.Color>> colorsByStyleNo = new LinkedHashMap<>();
 
         private MutableImportedSalesOrder(
                 String orderNo,
@@ -320,11 +314,16 @@ public class SalesOrderExcelImportService {
             }
         }
 
-        private void addLine(SalesOrder.Line line) {
-            lines.add(line);
+        private void addColor(String styleNo, String colorName, String colorCode, BigDecimal orderedQty, BigDecimal unitPrice) {
+            String itemCode = styleNo + "-" + colorCode;
+            colorsByStyleNo.computeIfAbsent(styleNo, key -> new ArrayList<>())
+                    .add(new SalesOrder.Color(itemCode, colorName, colorCode, orderedQty, unitPrice, null));
         }
 
         private ImportedSalesOrder toImportedSalesOrder() {
+            List<SalesOrder.Item> items = colorsByStyleNo.entrySet().stream()
+                    .map(entry -> new SalesOrder.Item(entry.getKey(), "", "", "", entry.getKey(), entry.getValue()))
+                    .toList();
             return new ImportedSalesOrder(
                     orderNo,
                     orderDate,
@@ -333,7 +332,7 @@ public class SalesOrderExcelImportService {
                     deliveryDueDate,
                     orderWeightKg,
                     orderAmount,
-                    List.copyOf(lines));
+                    items);
         }
 
         private void ensureSame(Object currentValue, Object nextValue, String fieldName, int rowIndex) {

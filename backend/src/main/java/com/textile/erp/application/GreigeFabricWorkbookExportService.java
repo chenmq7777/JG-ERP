@@ -83,15 +83,17 @@ public class GreigeFabricWorkbookExportService {
         }
 
         List<GreigeFabricWorkbookRow> rows = new ArrayList<>();
-        for (SalesOrder.Line line : data.salesOrder().lines()) {
-            ProductionDemand demand = pollDemand(demandsByItemCode, line.itemCode());
-            BigDecimal shortageQty = demand == null
-                    ? DecimalSupport.two(line.orderedQty())
-                    : DecimalSupport.two(demand.shortageQty());
-            rows.add(new GreigeFabricWorkbookRow(
-                    normalizeText(line.productName(), line.itemCode()),
-                    shortageQty,
-                    plannedInputQty(shortageQty, data.lossReview().lossRate())));
+        for (SalesOrder.Item item : data.salesOrder().items()) {
+            for (SalesOrder.Color color : item.colors()) {
+                ProductionDemand demand = pollDemand(demandsByItemCode, color.itemCode());
+                BigDecimal shortageQty = demand == null
+                        ? DecimalSupport.two(color.orderedQty())
+                        : DecimalSupport.two(demand.shortageQty());
+                rows.add(new GreigeFabricWorkbookRow(
+                        normalizeText(item.productName(), color.itemCode()),
+                        shortageQty,
+                        plannedInputQty(shortageQty, data.lossReview().lossRate())));
+            }
         }
         return rows;
     }

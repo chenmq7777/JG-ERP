@@ -47,10 +47,6 @@ public class SalesOrderEntity {
     @Column(name = "status", nullable = false, length = 32)
     private SalesOrder.Status status;
 
-    @Convert(converter = SalesOrderLineListJsonConverter.class)
-    @Column(name = "lines_json", nullable = false, columnDefinition = "longtext")
-    private List<SalesOrder.Line> lines;
-
     @Convert(converter = DeliveredQuantitiesJsonConverter.class)
     @Column(name = "delivered_quantities_json", nullable = false, columnDefinition = "longtext")
     private Map<String, BigDecimal> deliveredQuantities;
@@ -81,7 +77,6 @@ public class SalesOrderEntity {
         entity.orderAmount = salesOrder.orderAmount();
         entity.remark = salesOrder.remark();
         entity.status = salesOrder.status();
-        entity.lines = salesOrder.lines();
         entity.deliveredQuantities = salesOrder.deliveredQuantities();
         entity.actualDeliveryDate = salesOrder.actualDeliveryDate();
         entity.plannedBy = salesOrder.plannedBy();
@@ -90,7 +85,11 @@ public class SalesOrderEntity {
         return entity;
     }
 
-    public SalesOrder toDomain() {
+    public String orderNo() {
+        return orderNo;
+    }
+
+    public SalesOrder toDomain(List<SalesOrder.Item> items) {
         return SalesOrder.restore(
                 orderNo,
                 orderDate,
@@ -100,7 +99,7 @@ public class SalesOrderEntity {
                 orderWeightKg,
                 orderAmount,
                 remark,
-                lines == null ? List.of() : lines,
+                items,
                 deliveredQuantities == null ? Map.of() : deliveredQuantities,
                 status,
                 actualDeliveryDate,

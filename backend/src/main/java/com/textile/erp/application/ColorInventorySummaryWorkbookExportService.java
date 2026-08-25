@@ -99,25 +99,27 @@ public class ColorInventorySummaryWorkbookExportService {
         }
 
         LinkedHashMap<ColorSummaryKey, ColorSummaryAccumulator> grouped = new LinkedHashMap<>();
-        for (SalesOrder.Line line : data.salesOrder().lines()) {
-            ProductionDemand demand = pollDemand(demandsByItemCode, line.itemCode());
-            BigDecimal inventoryQty = demand == null ? DecimalSupport.zero() : DecimalSupport.two(demand.inventoryQty());
-            BigDecimal shortageQty = demand == null
-                    ? DecimalSupport.two(line.orderedQty())
-                    : DecimalSupport.two(demand.shortageQty());
-            BigDecimal plannedInputQty = plannedInputQty(shortageQty, data.lossReview().lossRate());
+        for (SalesOrder.Item item : data.salesOrder().items()) {
+            for (SalesOrder.Color color : item.colors()) {
+                ProductionDemand demand = pollDemand(demandsByItemCode, color.itemCode());
+                BigDecimal inventoryQty = demand == null ? DecimalSupport.zero() : DecimalSupport.two(demand.inventoryQty());
+                BigDecimal shortageQty = demand == null
+                        ? DecimalSupport.two(color.orderedQty())
+                        : DecimalSupport.two(demand.shortageQty());
+                BigDecimal plannedInputQty = plannedInputQty(shortageQty, data.lossReview().lossRate());
 
-            ColorSummaryKey key = new ColorSummaryKey(
-                    normalizeText(line.productName(), line.itemCode()),
-                    buildColorDisplay(line.colorName(), line.colorCode()));
-            ColorSummaryAccumulator summary = grouped.computeIfAbsent(key, ignored -> new ColorSummaryAccumulator(
-                    normalizeText(line.productName(), line.itemCode()),
-                    buildColorDisplay(line.colorName(), line.colorCode())));
-            summary.addItemCode(line.itemCode());
-            summary.addOrderedQty(line.orderedQty());
-            summary.addInventoryQty(inventoryQty);
-            summary.addShortageQty(shortageQty);
-            summary.addPlannedInputQty(plannedInputQty);
+                ColorSummaryKey key = new ColorSummaryKey(
+                        normalizeText(item.productName(), color.itemCode()),
+                        buildColorDisplay(color.colorName(), color.colorCode()));
+                ColorSummaryAccumulator summary = grouped.computeIfAbsent(key, ignored -> new ColorSummaryAccumulator(
+                        normalizeText(item.productName(), color.itemCode()),
+                        buildColorDisplay(color.colorName(), color.colorCode())));
+                summary.addItemCode(color.itemCode());
+                summary.addOrderedQty(color.orderedQty());
+                summary.addInventoryQty(inventoryQty);
+                summary.addShortageQty(shortageQty);
+                summary.addPlannedInputQty(plannedInputQty);
+            }
         }
 
         return grouped.values().stream()

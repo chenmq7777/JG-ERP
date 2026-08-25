@@ -100,7 +100,11 @@ import com.textile.erp.infrastructure.persistence.ReworkSettlementRecordEntity;
 import com.textile.erp.infrastructure.persistence.ReworkSettlementRecordEntityRepository;
 import com.textile.erp.infrastructure.persistence.FinancePendingReworkCandidateEntity;
 import com.textile.erp.infrastructure.persistence.FinancePendingReworkCandidateEntityRepository;
+import com.textile.erp.infrastructure.persistence.SalesOrderColorEntity;
+import com.textile.erp.infrastructure.persistence.SalesOrderColorEntityRepository;
 import com.textile.erp.infrastructure.persistence.SalesOrderEntity;
+import com.textile.erp.infrastructure.persistence.SalesOrderItemEntity;
+import com.textile.erp.infrastructure.persistence.SalesOrderItemEntityRepository;
 import com.textile.erp.infrastructure.persistence.SalesOrderEntityRepository;
 import com.textile.erp.infrastructure.persistence.StockLedgerEntryEntityRepository;
 import com.textile.erp.shared.DecimalSupport;
@@ -204,6 +208,8 @@ public class WorkflowController {
     private final LegacyPaymentClearanceImportService legacyPaymentClearanceImportService;
     private final AuthorizationService authorizationService;
     private final SalesOrderEntityRepository salesOrders;
+    private final SalesOrderItemEntityRepository salesOrderItems;
+    private final SalesOrderColorEntityRepository salesOrderColors;
     private final ProductionTaskEntityRepository productionTasks;
     private final ProductionAssignmentEntityRepository productionAssignments;
     private final LossReviewEntityRepository lossReviews;
@@ -255,6 +261,8 @@ public class WorkflowController {
             LegacyPaymentClearanceImportService legacyPaymentClearanceImportService,
             AuthorizationService authorizationService,
             SalesOrderEntityRepository salesOrders,
+            SalesOrderItemEntityRepository salesOrderItems,
+            SalesOrderColorEntityRepository salesOrderColors,
             ProductionTaskEntityRepository productionTasks,
             ProductionAssignmentEntityRepository productionAssignments,
             LossReviewEntityRepository lossReviews,
@@ -304,6 +312,8 @@ public class WorkflowController {
         this.legacyPaymentClearanceImportService = legacyPaymentClearanceImportService;
         this.authorizationService = authorizationService;
         this.salesOrders = salesOrders;
+        this.salesOrderItems = salesOrderItems;
+        this.salesOrderColors = salesOrderColors;
         this.productionTasks = productionTasks;
         this.productionAssignments = productionAssignments;
         this.lossReviews = lossReviews;
@@ -338,11 +348,50 @@ public class WorkflowController {
                 .orElse(code);
     }
 
+    private SalesOrder findSalesOrder(String orderNo) {
+        return salesOrders.findById(orderNo)
+                .map(entity -> entity.toDomain(loadSalesOrderItems(orderNo)))
+                .orElse(null);
+    }
+
+    private SalesOrder requireSalesOrder(String orderNo) {
+        SalesOrder salesOrder = findSalesOrder(orderNo);
+        if (salesOrder == null) {
+            throw new ApiException(HttpStatus.NOT_FOUND, "SALES_ORDER_NOT_FOUND", "销售订单不存在: " + orderNo);
+        }
+        return salesOrder;
+    }
+
+    private List<SalesOrder.Item> loadSalesOrderItems(String orderNo) {
+        List<SalesOrderItemEntity> itemEntities = salesOrderItems.findByOrderNoOrderBySortOrderAscIdAsc(orderNo);
+        if (itemEntities.isEmpty()) {
+            return List.of();
+        }
+        List<Long> itemIds = itemEntities.stream().map(SalesOrderItemEntity::id).toList();
+        Map<Long, List<SalesOrder.Color>> colorsByItemId = salesOrderColors
+                .findByItemIdInOrderBySortOrderAscIdAsc(itemIds)
+                .stream()
+                .collect(Collectors.groupingBy(
+                        SalesOrderColorEntity::itemId,
+                        Collectors.mapping(SalesOrderColorEntity::toDomain, Collectors.toList())));
+        List<SalesOrder.Item> items = new ArrayList<>();
+        for (SalesOrderItemEntity itemEntity : itemEntities) {
+            List<SalesOrder.Color> colors = colorsByItemId.getOrDefault(itemEntity.id(), List.of());
+            items.add(new SalesOrder.Item(
+                    itemEntity.styleNo(),
+                    itemEntity.fabricType(),
+                    itemEntity.yarnSpec(),
+                    itemEntity.process(),
+                    itemEntity.productName(),
+                    colors));
+        }
+        return items;
+    }
+
     private String generateOrderNo() {
         String prefix = "SO-" + LocalDate.now().format(DateTimeFormatter.ofPattern("yyyyMMdd")) + "-";
         return salesOrders.findTopByOrderNoStartingWithOrderByOrderNoDesc(prefix)
-                .map(SalesOrderEntity::toDomain)
-                .map(SalesOrder::orderNo)
+                .map(SalesOrderEntity::orderNo)
                 .map(no -> nextOrderNo(prefix, no))
                 .orElse(prefix + "001");
     }
@@ -377,14 +426,22 @@ public class WorkflowController {
         String orderNo = request.orderNo() == null || request.orderNo().isBlank()
                 ? generateOrderNo()
                 : request.orderNo().trim();
-        List<SalesOrder.Line> lines = request.lines().stream()
-                .map(line -> new SalesOrder.Line(
-                        line.itemCode(),
-                        line.productName(),
-                        line.colorName(),
-                        line.colorCode(),
-                        line.orderedQty(),
-                        line.unitPrice()))
+        List<SalesOrder.Item> items = request.items().stream()
+                .map(item -> new SalesOrder.Item(
+                        item.styleNo(),
+                        item.fabricType(),
+                        item.yarnSpec(),
+                        item.process(),
+                        item.productName(),
+                        item.colors().stream()
+                                .map(color -> new SalesOrder.Color(
+                                        color.itemCode(),
+                                        color.colorName(),
+                                        color.colorCode(),
+                                        color.orderedQty(),
+                                        color.unitPrice(),
+                                        null))
+                                .toList()))
                 .toList();
         SalesOrder salesOrder = facade.createSalesOrder(
                 orderNo,
@@ -395,7 +452,7 @@ public class WorkflowController {
                 request.orderWeightKg(),
                 request.orderAmount(),
                 request.remark(),
-                lines);
+                items);
         return new SalesOrderResponse(
                 salesOrder.orderNo(),
                 salesOrder.orderDate() == null ? null : salesOrder.orderDate().toString(),
@@ -408,7 +465,7 @@ public class WorkflowController {
                 formatOptionalDecimal(salesOrder.orderAmount()),
                 salesOrder.remark(),
                 salesOrder.status(),
-                salesOrder.lines());
+                salesOrder.items());
     }
 
     @PostMapping(value = "/sales-orders/import", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
@@ -441,12 +498,12 @@ public class WorkflowController {
                     importedOrder.orderWeightKg(),
                     importedOrder.orderAmount(),
                     "",
-                    importedOrder.lines());
-            importedLines += salesOrder.lines().size();
+                    importedOrder.items());
+            importedLines += salesOrder.items().size();
             createdOrders.add(new SalesOrderImportOrderResponse(
                     salesOrder.orderNo(),
                     salesOrder.customerCode(),
-                    salesOrder.lines().size()));
+                    salesOrder.items().size()));
         }
 
         return new SalesOrderImportResponse(createdOrders.size(), importedLines, createdOrders);
@@ -469,10 +526,11 @@ public class WorkflowController {
                 SALES_CREATE_PERMISSION);
         var pageResult = salesOrders.findAllByOrderByOrderDateDescOrderNoDesc(PageRequest.of(page - 1, size));
         List<SalesWorkbenchOrderResponse> items = pageResult.getContent().stream()
-                .map(SalesOrderEntity::toDomain)
+                .map(entity -> findSalesOrder(entity.orderNo()))
                 .map(order -> {
-                    BigDecimal totalOrderedQty = order.lines().stream()
-                            .map(SalesOrder.Line::orderedQty)
+                    BigDecimal totalOrderedQty = order.items().stream()
+                            .flatMap(item -> item.colors().stream())
+                            .map(SalesOrder.Color::orderedQty)
                             .reduce(BigDecimal.ZERO, BigDecimal::add);
                     BigDecimal totalDeliveredQty = order.deliveredQuantities().values().stream()
                             .reduce(BigDecimal.ZERO, BigDecimal::add);
@@ -487,12 +545,12 @@ public class WorkflowController {
                             formatOptionalDecimal(order.orderWeightKg()),
                             formatOptionalDecimal(order.orderAmount()),
                             normalizeText(order.remark()),
-                            order.lines().isEmpty()
+                            order.items().isEmpty()
                                     ? ""
-                                    : order.lines().size() == 1
-                                            ? formatLineSummary(order.lines().get(0))
-                                            : formatLineSummary(order.lines().get(0)) + " 等 " + order.lines().size() + " 款",
-                            order.lines().size(),
+                                    : order.items().size() == 1
+                                            ? formatItemSummary(order.items().get(0))
+                                            : formatItemSummary(order.items().get(0)) + " 等 " + order.items().size() + " 款",
+                            order.items().size(),
                             formatDecimal(totalOrderedQty),
                             formatDecimal(totalDeliveredQty),
                             normalizeText(order.plannedBy()),
@@ -518,23 +576,25 @@ public class WorkflowController {
 
         for (SalesOrder salesOrder : visibleOrders) {
             String instructionSheetNos = instructionSheetNosByOrderNo.getOrDefault(salesOrder.orderNo(), "");
-            for (SalesOrder.Line line : salesOrder.lines()) {
-                rows.add(new SalesWorkbenchWorkbookExportService.SalesWorkbenchWorkbookRow(
-                        salesOrder.orderNo(),
-                        salesOrder.orderDate() == null ? "" : salesOrder.orderDate().toString(),
-                        salesOrder.customerCode(),
-                        lineProductName(line),
-                        normalizeText(line.colorName()),
-                        normalizeText(line.colorCode()),
-                        formatDecimal(line.orderedQty()),
-                        formatOptionalDecimal(salesOrder.orderWeightKg()),
-                        formatDecimal(line.unitPrice()),
-                        formatOptionalDecimal(salesOrder.orderAmount()),
-                        salesOrder.deliveryDueDate() == null ? "" : salesOrder.deliveryDueDate().toString(),
-                        salesOrder.actualDeliveryDate() == null ? "" : salesOrder.actualDeliveryDate().toString(),
-                        salesOrder.status().name(),
-                        instructionSheetNos,
-                        salesOrder.remark()));
+            for (SalesOrder.Item item : salesOrder.items()) {
+                for (SalesOrder.Color color : item.colors()) {
+                    rows.add(new SalesWorkbenchWorkbookExportService.SalesWorkbenchWorkbookRow(
+                            salesOrder.orderNo(),
+                            salesOrder.orderDate() == null ? "" : salesOrder.orderDate().toString(),
+                            salesOrder.customerCode(),
+                            itemProductName(item),
+                            normalizeText(color.colorName()),
+                            normalizeText(color.colorCode()),
+                            formatDecimal(color.orderedQty()),
+                            formatOptionalDecimal(salesOrder.orderWeightKg()),
+                            formatDecimal(color.unitPrice()),
+                            formatOptionalDecimal(salesOrder.orderAmount()),
+                            salesOrder.deliveryDueDate() == null ? "" : salesOrder.deliveryDueDate().toString(),
+                            salesOrder.actualDeliveryDate() == null ? "" : salesOrder.actualDeliveryDate().toString(),
+                            salesOrder.status().name(),
+                            instructionSheetNos,
+                            salesOrder.remark()));
+                }
             }
         }
 
@@ -592,7 +652,7 @@ public class WorkflowController {
         };
 
         List<ProductionAssignmentPendingOrderResponse> items = pageResult.getContent().stream()
-                .map(SalesOrderEntity::toDomain)
+                .map(entity -> findSalesOrder(entity.orderNo()))
                 .map(this::toProductionAssignmentPendingOrderResponse)
                 .toList();
         return toPageResponse(page, size, pageResult.getTotalElements(), pageResult.getTotalPages(), items);
@@ -3139,7 +3199,7 @@ public class WorkflowController {
                 SalesOrder.Status.DRAFT,
                 PageRequest.of(page - 1, size));
         List<DeliveryWorkbenchPlanningOrderResponse> items = pageResult.getContent().stream()
-                .map(SalesOrderEntity::toDomain)
+                .map(entity -> findSalesOrder(entity.orderNo()))
                 .map(this::toDeliveryWorkbenchPlanningOrderResponse)
                 .toList();
         return toPageResponse(page, size, pageResult.getTotalElements(), pageResult.getTotalPages(), items);
@@ -3172,9 +3232,7 @@ public class WorkflowController {
         List<DeliveryWorkbenchDeliveryOrderResponse> items = pageResult.getContent().stream()
                 .map(DeliveryOrderEntity::toDomain)
                 .map(order -> {
-                    SalesOrder salesOrder = salesOrders.findById(order.salesOrderNo())
-                            .map(SalesOrderEntity::toDomain)
-                            .orElse(null);
+                    SalesOrder salesOrder = findSalesOrder(order.salesOrderNo());
                     return new DeliveryWorkbenchDeliveryOrderResponse(
                             order.deliveryNo(),
                             order.salesOrderNo(),
@@ -3214,7 +3272,7 @@ public class WorkflowController {
             @RequestParam(defaultValue = "20") int size) {
         authorizationService.requirePermission(DELIVERY_WORKBENCH_VIEW_PERMISSION);
         List<SalesOrder> allSalesOrders = salesOrders.findAll(Sort.by(Sort.Direction.ASC, "orderNo")).stream()
-                .map(SalesOrderEntity::toDomain)
+                .map(entity -> findSalesOrder(entity.orderNo()))
                 .toList();
         Map<String, SalesOrder> salesOrderByNo = allSalesOrders.stream()
                 .collect(Collectors.toMap(
@@ -3249,7 +3307,7 @@ public class WorkflowController {
                 List.of(SalesOrder.Status.CONFIRMED, SalesOrder.Status.PARTIALLY_SHIPPED),
                 PageRequest.of(page - 1, size));
         List<DeliveryWorkbenchPendingOrderResponse> items = pageResult.getContent().stream()
-                .map(SalesOrderEntity::toDomain)
+                .map(entity -> findSalesOrder(entity.orderNo()))
                 .flatMap(order -> buildDeliveryWorkbenchPendingOrders(order).stream())
                 .toList();
         return toPageResponse(page, size, pageResult.getTotalElements(), pageResult.getTotalPages(), items);
@@ -3411,9 +3469,7 @@ public class WorkflowController {
         DeliveryOrder deliveryOrder = deliveryOrders.findById(deliveryNo)
                 .map(entity -> entity.toDomain())
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "DELIVERY_ORDER_NOT_FOUND", "发货单不存在"));
-        SalesOrder salesOrder = salesOrders.findById(deliveryOrder.salesOrderNo())
-                .map(entity -> entity.toDomain())
-                .orElse(null);
+        SalesOrder salesOrder = findSalesOrder(deliveryOrder.salesOrderNo());
         String detailItemCode = normalizeText(deliveryOrder.itemCode());
         if (detailItemCode.isBlank()) {
             detailItemCode = deliveryOrder.allocations().stream()
@@ -3426,23 +3482,24 @@ public class WorkflowController {
                     .findFirst()
                     .orElse("");
         }
-        SalesOrder.Line detailLine = salesOrder == null || detailItemCode.isBlank()
+        SalesOrder.Item detailItem = salesOrder == null || detailItemCode.isBlank()
                 ? null
-                : findLineByItemCode(salesOrder, detailItemCode);
-        String productName = detailLine == null ? detailItemCode : lineProductName(detailLine);
+                : findItemByItemCode(salesOrder, detailItemCode);
+        String productName = detailItem == null ? detailItemCode : itemProductName(detailItem);
+        SalesOrder.Color detailColor = detailItem == null ? null : findColor(detailItem, detailItemCode);
         List<DeliveryOrderAllocationDetailResponse> allocationDetails = deliveryOrder.allocations().stream()
                 .map(allocation -> {
                     BatchLot batchLot = batchLots.findById(allocation.batchNo())
                             .map(entity -> entity.toDomain())
                             .orElse(null);
-                    SalesOrder.Line allocationLine = salesOrder == null || batchLot == null
+                    SalesOrder.Item allocationItem = salesOrder == null || batchLot == null
                             ? null
-                            : findLineByItemCode(salesOrder, batchLot.itemCode());
+                            : findItemByItemCode(salesOrder, batchLot.itemCode());
                     return new DeliveryOrderAllocationDetailResponse(
                             allocation.batchNo(),
                             formatDecimal(allocation.quantity()),
                             batchLot == null ? "" : batchLot.warehouseCode(),
-                            allocationLine == null ? (batchLot == null ? "" : batchLot.itemCode()) : lineProductName(allocationLine));
+                            allocationItem == null ? (batchLot == null ? "" : batchLot.itemCode()) : itemProductName(allocationItem));
                 })
                 .toList();
         return new DeliveryOrderDetailResponse(
@@ -3457,8 +3514,8 @@ public class WorkflowController {
                         : salesOrder.deliveryDueDate().toString(),
                 detailItemCode,
                 productName,
-                detailLine == null ? "" : detailLine.colorName(),
-                detailLine == null ? "" : detailLine.colorCode(),
+                detailColor == null ? "" : detailColor.colorName(),
+                detailColor == null ? "" : detailColor.colorCode(),
                 deliveryOrder.deliveryDate() == null ? null : deliveryOrder.deliveryDate().toString(),
                 salesOrder == null || salesOrder.actualDeliveryDate() == null
                         ? null
@@ -3477,9 +3534,7 @@ public class WorkflowController {
             String orderNo,
             CreateProductionAssignmentRequest request,
             String actionLabel) {
-        SalesOrder salesOrder = salesOrders.findById(orderNo)
-                .map(entity -> entity.toDomain())
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "SALES_ORDER_NOT_FOUND", "销售订单不存在: " + orderNo));
+        SalesOrder salesOrder = requireSalesOrder(orderNo);
         if (salesOrder.status() != SalesOrder.Status.PLANNED) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", "当前订单不在任务下达阶段");
         }
@@ -3509,9 +3564,7 @@ public class WorkflowController {
 
     private ColorInventorySummaryWorkbookExportService.ColorInventorySummaryWorkbookData buildColorInventorySummaryWorkbookData(
             String orderNo) {
-        SalesOrder salesOrder = salesOrders.findById(orderNo)
-                .map(entity -> entity.toDomain())
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "SALES_ORDER_NOT_FOUND", "销售订单不存在: " + orderNo));
+        SalesOrder salesOrder = requireSalesOrder(orderNo);
         if (salesOrder.status() != SalesOrder.Status.PLANNED) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", "当前订单不在任务下达阶段");
         }
@@ -3529,9 +3582,7 @@ public class WorkflowController {
 
     private GreigeFabricWorkbookExportService.GreigeFabricWorkbookData buildGreigeFabricWorkbookData(
             String orderNo) {
-        SalesOrder salesOrder = salesOrders.findById(orderNo)
-                .map(entity -> entity.toDomain())
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "SALES_ORDER_NOT_FOUND", "销售订单不存在: " + orderNo));
+        SalesOrder salesOrder = requireSalesOrder(orderNo);
         if (salesOrder.status() != SalesOrder.Status.PLANNED) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", "当前订单不在任务下达阶段");
         }
@@ -3549,9 +3600,7 @@ public class WorkflowController {
 
     private RawMaterialPurchaseWorkbookExportService.RawMaterialPurchaseWorkbookData buildRawMaterialPurchaseWorkbookData(
             String orderNo) {
-        SalesOrder salesOrder = salesOrders.findById(orderNo)
-                .map(entity -> entity.toDomain())
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "SALES_ORDER_NOT_FOUND", "销售订单不存在: " + orderNo));
+        SalesOrder salesOrder = requireSalesOrder(orderNo);
         if (salesOrder.status() != SalesOrder.Status.PLANNED) {
             throw new ApiException(HttpStatus.BAD_REQUEST, "INVALID_REQUEST", "当前订单不在任务下达阶段");
         }
@@ -3571,7 +3620,8 @@ public class WorkflowController {
         DyeingTaskExportContext context = loadDyeingTaskExportContext(taskNo);
         ProductionTask task = context.task();
         SalesOrder salesOrder = context.salesOrder();
-        SalesOrder.Line line = context.line();
+        SalesOrder.Item item = context.item();
+        SalesOrder.Color color = context.color();
         List<OutsourceProcessReport> dyeingReports = context.dyeingReports();
 
         BigDecimal totalInputQty = dyeingReports.stream()
@@ -3592,12 +3642,12 @@ public class WorkflowController {
                 salesOrder.orderDate(),
                 salesOrder.deliveryDueDate(),
                 task.itemCode(),
-                line == null ? task.itemCode() : lineProductName(line),
-                line == null ? task.itemCode() : buildColorDisplay(line.colorName(), line.colorCode()),
+                item == null ? task.itemCode() : itemProductName(item),
+                color == null ? task.itemCode() : buildColorDisplay(color.colorName(), color.colorCode()),
                 task.merchandiser(),
                 latestReport == null ? "" : normalizeOptionalText(latestReport.outsourceFactory()),
                 latestReport == null ? "" : normalizeOptionalText(latestReport.batchNo()),
-                line == null ? task.shortageQty() : line.orderedQty(),
+                color == null ? task.shortageQty() : color.orderedQty(),
                 totalInputQty,
                 totalOutputQty,
                 totalProcessingFee,
@@ -3608,13 +3658,14 @@ public class WorkflowController {
     private DyeingShipmentWorkbookExportService.DyeingShipmentWorkbookData buildDyeingShipmentWorkbookData(String taskNo) {
         DyeingTaskExportContext context = loadDyeingTaskExportContext(taskNo);
         ProductionTask task = context.task();
-        SalesOrder.Line line = context.line();
+        SalesOrder.Item item = context.item();
+        SalesOrder.Color color = context.color();
         return new DyeingShipmentWorkbookExportService.DyeingShipmentWorkbookData(
                 task.taskNo(),
                 task.salesOrderNo(),
                 context.salesOrder().customerCode(),
-                line == null ? task.itemCode() : lineProductName(line),
-                line == null ? task.itemCode() : buildColorDisplay(line.colorName(), line.colorCode()),
+                item == null ? task.itemCode() : itemProductName(item),
+                color == null ? task.itemCode() : buildColorDisplay(color.colorName(), color.colorCode()),
                 task.itemCode(),
                 context.dyeingReports());
     }
@@ -3624,15 +3675,16 @@ public class WorkflowController {
         DyeingTaskExportContext context = loadDyeingTaskExportContext(taskNo);
         ProductionTask task = context.task();
         SalesOrder salesOrder = context.salesOrder();
-        SalesOrder.Line line = context.line();
+        SalesOrder.Item item = context.item();
+        SalesOrder.Color color = context.color();
         return new DyeingProcessTrackingWorkbookExportService.DyeingProcessTrackingWorkbookData(
                 task.taskNo(),
                 task.salesOrderNo(),
                 salesOrder.customerCode(),
                 salesOrder.orderDate(),
                 salesOrder.deliveryDueDate(),
-                line == null ? task.itemCode() : lineProductName(line),
-                line == null ? task.itemCode() : buildColorDisplay(line.colorName(), line.colorCode()),
+                item == null ? task.itemCode() : itemProductName(item),
+                color == null ? task.itemCode() : buildColorDisplay(color.colorName(), color.colorCode()),
                 task.merchandiser(),
                 latestBatchNo(context.dyeingReports()),
                 latestOutsourceFactory(context.dyeingReports()),
@@ -3644,15 +3696,16 @@ public class WorkflowController {
         DyeingTaskExportContext context = loadDyeingTaskExportContext(taskNo);
         ProductionTask task = context.task();
         SalesOrder salesOrder = context.salesOrder();
-        SalesOrder.Line line = context.line();
+        SalesOrder.Item item = context.item();
+        SalesOrder.Color color = context.color();
         return new DyeingReturnReconciliationWorkbookExportService.DyeingReturnReconciliationWorkbookData(
                 task.taskNo(),
                 task.salesOrderNo(),
                 salesOrder.customerCode(),
                 salesOrder.orderDate(),
                 salesOrder.deliveryDueDate(),
-                line == null ? task.itemCode() : lineProductName(line),
-                line == null ? task.itemCode() : buildColorDisplay(line.colorName(), line.colorCode()),
+                item == null ? task.itemCode() : itemProductName(item),
+                color == null ? task.itemCode() : buildColorDisplay(color.colorName(), color.colorCode()),
                 task.merchandiser(),
                 latestBatchNo(context.dyeingReports()),
                 latestOutsourceFactory(context.dyeingReports()),
@@ -3662,8 +3715,9 @@ public class WorkflowController {
     private String buildProductionAssignmentPrintHtml(
             ProductionAssignmentWorkbookExportService.ProductionAssignmentWorkbookData data) {
         StringBuilder html = new StringBuilder();
-        BigDecimal totalOrderedQty = data.salesOrder().lines().stream()
-                .map(SalesOrder.Line::orderedQty)
+        BigDecimal totalOrderedQty = data.salesOrder().items().stream()
+                .flatMap(item -> item.colors().stream())
+                .map(SalesOrder.Color::orderedQty)
                 .reduce(DecimalSupport.zero(), (left, right) -> DecimalSupport.two(left.add(right)));
         BigDecimal totalShortageQty = data.demands().stream()
                 .map(ProductionDemand::shortageQty)
@@ -3826,14 +3880,14 @@ public class WorkflowController {
                 html,
                 "加工指示单",
                 List.of("物料编码", "产品名", "颜色", "色号", "订单数量(匹)", "单价(元/kg)"),
-                data.salesOrder().lines().stream()
-                        .map(line -> List.of(
-                                line.itemCode(),
-                                lineProductName(line),
-                                normalizeText(line.colorName()),
-                                normalizeText(line.colorCode()),
-                                formatDecimal(line.orderedQty()),
-                                formatDecimal(line.unitPrice())))
+                data.salesOrder().items().stream()
+                        .flatMap(item -> item.colors().stream().map(color -> List.of(
+                                color.itemCode(),
+                                itemProductName(item),
+                                normalizeText(color.colorName()),
+                                normalizeText(color.colorCode()),
+                                formatDecimal(color.orderedQty()),
+                                formatDecimal(color.unitPrice()))))
                         .toList());
 
         appendFinanceCostTable(
@@ -4388,25 +4442,27 @@ public class WorkflowController {
         }
 
         LinkedHashMap<String, ColorInventoryPrintAccumulator> grouped = new LinkedHashMap<>();
-        for (SalesOrder.Line line : data.salesOrder().lines()) {
-            ProductionDemand demand = pollColorInventoryDemand(demandsByItemCode, line.itemCode());
-            BigDecimal inventoryQty = demand == null ? DecimalSupport.zero() : DecimalSupport.two(demand.inventoryQty());
-            BigDecimal shortageQty = demand == null
-                    ? DecimalSupport.two(line.orderedQty())
-                    : DecimalSupport.two(demand.shortageQty());
-            BigDecimal plannedInputQty = DecimalSupport.two(
-                    shortageQty.multiply(BigDecimal.ONE.add(data.lossReview().lossRate())));
-            String productName = lineProductName(line);
-            String colorDisplay = joinColorInfo(normalizeText(line.colorName()), normalizeText(line.colorCode()));
-            String groupKey = productName + "||" + colorDisplay;
-            ColorInventoryPrintAccumulator summary = grouped.computeIfAbsent(
-                    groupKey,
-                    ignored -> new ColorInventoryPrintAccumulator(productName, colorDisplay));
-            summary.addItemCode(line.itemCode());
-            summary.addOrderedQty(line.orderedQty());
-            summary.addInventoryQty(inventoryQty);
-            summary.addShortageQty(shortageQty);
-            summary.addPlannedInputQty(plannedInputQty);
+        for (SalesOrder.Item item : data.salesOrder().items()) {
+            for (SalesOrder.Color color : item.colors()) {
+                ProductionDemand demand = pollColorInventoryDemand(demandsByItemCode, color.itemCode());
+                BigDecimal inventoryQty = demand == null ? DecimalSupport.zero() : DecimalSupport.two(demand.inventoryQty());
+                BigDecimal shortageQty = demand == null
+                        ? DecimalSupport.two(color.orderedQty())
+                        : DecimalSupport.two(demand.shortageQty());
+                BigDecimal plannedInputQty = DecimalSupport.two(
+                        shortageQty.multiply(BigDecimal.ONE.add(data.lossReview().lossRate())));
+                String productName = itemProductName(item);
+                String colorDisplay = joinColorInfo(normalizeText(color.colorName()), normalizeText(color.colorCode()));
+                String groupKey = productName + "||" + colorDisplay;
+                ColorInventoryPrintAccumulator summary = grouped.computeIfAbsent(
+                        groupKey,
+                        ignored -> new ColorInventoryPrintAccumulator(productName, colorDisplay));
+                summary.addItemCode(color.itemCode());
+                summary.addOrderedQty(color.orderedQty());
+                summary.addInventoryQty(inventoryQty);
+                summary.addShortageQty(shortageQty);
+                summary.addPlannedInputQty(plannedInputQty);
+            }
         }
 
         List<List<String>> rows = new ArrayList<>();
@@ -5322,23 +5378,25 @@ public class WorkflowController {
 
         List<List<String>> rows = new ArrayList<>();
         String orderDate = data.salesOrder().orderDate() == null ? null : data.salesOrder().orderDate().toString();
-        for (SalesOrder.Line line : data.salesOrder().lines()) {
-            ProductionDemand demand = pollColorInventoryDemand(demandsByItemCode, line.itemCode());
-            BigDecimal shortageQty = demand == null
-                    ? DecimalSupport.two(line.orderedQty())
-                    : DecimalSupport.two(demand.shortageQty());
-            BigDecimal plannedInputQty = DecimalSupport.two(
-                    shortageQty.multiply(BigDecimal.ONE.add(data.lossReview().lossRate())));
-            rows.add(List.of(
-                    displayPrintValue(orderDate),
-                    displayPrintValue(line.productName()),
-                    formatDecimal(shortageQty),
-                    formatDecimal(plannedInputQty),
-                    "—",
-                    "—",
-                    "—",
-                    displayPrintValue(data.salesOrder().customerCode()),
-                    "—"));
+        for (SalesOrder.Item item : data.salesOrder().items()) {
+            for (SalesOrder.Color color : item.colors()) {
+                ProductionDemand demand = pollColorInventoryDemand(demandsByItemCode, color.itemCode());
+                BigDecimal shortageQty = demand == null
+                        ? DecimalSupport.two(color.orderedQty())
+                        : DecimalSupport.two(demand.shortageQty());
+                BigDecimal plannedInputQty = DecimalSupport.two(
+                        shortageQty.multiply(BigDecimal.ONE.add(data.lossReview().lossRate())));
+                rows.add(List.of(
+                        displayPrintValue(orderDate),
+                        displayPrintValue(item.productName()),
+                        formatDecimal(shortageQty),
+                        formatDecimal(plannedInputQty),
+                        "—",
+                        "—",
+                        "—",
+                        displayPrintValue(data.salesOrder().customerCode()),
+                        "—"));
+            }
         }
         return rows;
     }
@@ -5352,25 +5410,27 @@ public class WorkflowController {
 
         List<List<String>> rows = new ArrayList<>();
         String orderDate = data.salesOrder().orderDate() == null ? null : data.salesOrder().orderDate().toString();
-        for (SalesOrder.Line line : data.salesOrder().lines()) {
-            ProductionDemand demand = pollColorInventoryDemand(demandsByItemCode, line.itemCode());
-            BigDecimal shortageQty = demand == null
-                    ? DecimalSupport.two(line.orderedQty())
-                    : DecimalSupport.two(demand.shortageQty());
-            BigDecimal plannedInputQty = DecimalSupport.two(
-                    shortageQty.multiply(BigDecimal.ONE.add(data.lossReview().lossRate())));
-            rows.add(List.of(
-                    displayPrintValue(orderDate),
-                    displayPrintValue(line.productName()),
-                    "—",
-                    formatDecimal(plannedInputQty),
-                    "—",
-                    "—",
-                    "—",
-                    displayPrintValue(data.salesOrder().orderNo()),
-                    "—",
-                    "—",
-                    displayPrintValue(data.salesOrder().customerCode() + "/" + line.itemCode())));
+        for (SalesOrder.Item item : data.salesOrder().items()) {
+            for (SalesOrder.Color color : item.colors()) {
+                ProductionDemand demand = pollColorInventoryDemand(demandsByItemCode, color.itemCode());
+                BigDecimal shortageQty = demand == null
+                        ? DecimalSupport.two(color.orderedQty())
+                        : DecimalSupport.two(demand.shortageQty());
+                BigDecimal plannedInputQty = DecimalSupport.two(
+                        shortageQty.multiply(BigDecimal.ONE.add(data.lossReview().lossRate())));
+                rows.add(List.of(
+                        displayPrintValue(orderDate),
+                        displayPrintValue(item.productName()),
+                        "—",
+                        formatDecimal(plannedInputQty),
+                        "—",
+                        "—",
+                        "—",
+                        displayPrintValue(data.salesOrder().orderNo()),
+                        "—",
+                        "—",
+                        displayPrintValue(data.salesOrder().customerCode() + "/" + color.itemCode())));
+            }
         }
         return rows;
     }
@@ -7322,7 +7382,7 @@ public class WorkflowController {
                     formatOptionalDecimal(salesOrder.orderAmount()),
                     salesOrder.remark(),
                     buildSalesItemSummary(salesOrder),
-                    salesOrder.lines().size(),
+                    salesOrder.items().size(),
                     formatDecimal(sumOrderedQty(salesOrder)),
                     formatDecimal(sumDeliveredQty(salesOrder)),
                     taskAggregate.merchandiser(),
@@ -7342,7 +7402,7 @@ public class WorkflowController {
 
     private List<SalesOrder> listVisibleSalesOrders(AuthenticatedUser currentUser) {
         return salesOrders.findAll(Sort.by(Sort.Direction.ASC, "orderNo")).stream()
-                .map(entity -> entity.toDomain())
+                .map(entity -> findSalesOrder(entity.orderNo()))
                 .filter(order -> shouldIncludeSalesOrder(currentUser, order))
                 .toList();
     }
@@ -7384,7 +7444,7 @@ public class WorkflowController {
         List<ProductionAssignmentPendingOrderResponse> pendingOrders = new ArrayList<>();
 
         for (SalesOrder salesOrder : salesOrders.findAll(Sort.by(Sort.Direction.ASC, "orderNo")).stream()
-                .map(entity -> entity.toDomain())
+                .map(entity -> findSalesOrder(entity.orderNo()))
                 .toList()) {
             if (salesOrder.status() != SalesOrder.Status.PLANNED) {
                 continue;
@@ -7433,7 +7493,7 @@ public class WorkflowController {
     private DeliveryWorkbenchResponse buildDeliveryWorkbench() {
         AuthenticatedUser currentUser = authorizationService.currentUser();
         List<SalesOrder> allSalesOrders = salesOrders.findAll(Sort.by(Sort.Direction.ASC, "orderNo")).stream()
-                .map(entity -> entity.toDomain())
+                .map(entity -> findSalesOrder(entity.orderNo()))
                 .toList();
         Map<String, SalesOrder> salesOrderByNo = new LinkedHashMap<>();
         List<DeliveryWorkbenchPlanningOrderResponse> planningOrders = new ArrayList<>();
@@ -7450,33 +7510,35 @@ public class WorkflowController {
                     planningOrders.add(planningOrder);
                 }
             }
-            if (!supportsDeliveryWorkbench(salesOrder) || salesOrder.lines().isEmpty()) {
+            if (!supportsDeliveryWorkbench(salesOrder) || salesOrder.items().isEmpty()) {
                 continue;
             }
 
-            for (SalesOrder.Line line : salesOrder.lines()) {
-                BigDecimal shippedQty = DecimalSupport.two(salesOrder.deliveredQuantities()
-                        .getOrDefault(line.itemCode(), DecimalSupport.zero()));
-                BigDecimal pendingQty = DecimalSupport.two(line.orderedQty().subtract(shippedQty));
-                if (pendingQty.compareTo(BigDecimal.ZERO) <= 0) {
-                    continue;
-                }
+            for (SalesOrder.Item item : salesOrder.items()) {
+                for (SalesOrder.Color color : item.colors()) {
+                    BigDecimal shippedQty = DecimalSupport.two(salesOrder.deliveredQuantities()
+                            .getOrDefault(color.itemCode(), DecimalSupport.zero()));
+                    BigDecimal pendingQty = DecimalSupport.two(color.orderedQty().subtract(shippedQty));
+                    if (pendingQty.compareTo(BigDecimal.ZERO) <= 0) {
+                        continue;
+                    }
 
-                pendingOrders.add(new DeliveryWorkbenchPendingOrderResponse(
-                        salesOrder.orderNo(),
-                        salesOrder.customerCode(),
-                        line.itemCode(),
-                        lineProductName(line),
-                        normalizeText(line.colorName()),
-                        formatDecimal(line.orderedQty()),
-                        formatDecimal(shippedQty),
-                        formatDecimal(pendingQty),
-                        salesOrder.deliveryDueDate() == null ? null : salesOrder.deliveryDueDate().toString(),
-                        salesOrder.remark(),
-                        salesOrder.status().name()));
-                pendingOrderCountByItemCode.merge(line.itemCode(), 1, Integer::sum);
-                uniquePendingOrderNoByItemCode.putIfAbsent(line.itemCode(), salesOrder.orderNo());
-                pendingShipmentQty = DecimalSupport.two(pendingShipmentQty.add(pendingQty));
+                    pendingOrders.add(new DeliveryWorkbenchPendingOrderResponse(
+                            salesOrder.orderNo(),
+                            salesOrder.customerCode(),
+                            color.itemCode(),
+                            itemProductName(item),
+                            normalizeText(color.colorName()),
+                            formatDecimal(color.orderedQty()),
+                            formatDecimal(shippedQty),
+                            formatDecimal(pendingQty),
+                            salesOrder.deliveryDueDate() == null ? null : salesOrder.deliveryDueDate().toString(),
+                            salesOrder.remark(),
+                            salesOrder.status().name()));
+                    pendingOrderCountByItemCode.merge(color.itemCode(), 1, Integer::sum);
+                    uniquePendingOrderNoByItemCode.putIfAbsent(color.itemCode(), salesOrder.orderNo());
+                    pendingShipmentQty = DecimalSupport.two(pendingShipmentQty.add(pendingQty));
+                }
             }
         }
 
@@ -7508,7 +7570,8 @@ public class WorkflowController {
                     ? uniquePendingOrderNoByItemCode.getOrDefault(batchLot.itemCode(), "")
                     : "";
             SalesOrder relatedOrder = orderNo.isBlank() ? null : salesOrderByNo.get(orderNo);
-            SalesOrder.Line relatedLine = relatedOrder == null ? null : findLineByItemCode(relatedOrder, batchLot.itemCode());
+            SalesOrder.Item relatedItem = relatedOrder == null ? null : findItemByItemCode(relatedOrder, batchLot.itemCode());
+            SalesOrder.Color relatedColor = relatedItem == null ? null : findColor(relatedItem, batchLot.itemCode());
 
             availableBatchLots.add(new DeliveryWorkbenchBatchLotResponse(
                     batchLot.batchNo(),
@@ -7517,8 +7580,8 @@ public class WorkflowController {
                     batchLot.warehouseCode(),
                     resolveBatchProcessType(batchLot.batchNo(), deliveryWorkbenchTasks),
                     resolveBatchOutsourceFactory(batchLot.batchNo(), deliveryWorkbenchTasks),
-                    relatedLine == null ? batchLot.itemCode() : lineProductName(relatedLine),
-                    relatedLine == null ? "" : normalizeText(relatedLine.colorName()),
+                    relatedItem == null ? batchLot.itemCode() : itemProductName(relatedItem),
+                    relatedColor == null ? "" : normalizeText(relatedColor.colorName()),
                     formatDecimal(availableQty),
                     formatDecimal(stockQty),
                     formatDecimal(pendingReworkQty),
@@ -7609,29 +7672,31 @@ public class WorkflowController {
     }
 
     private List<DeliveryWorkbenchPendingOrderResponse> buildDeliveryWorkbenchPendingOrders(SalesOrder salesOrder) {
-        if (!supportsDeliveryWorkbench(salesOrder) || salesOrder.lines().isEmpty()) {
+        if (!supportsDeliveryWorkbench(salesOrder) || salesOrder.items().isEmpty()) {
             return List.of();
         }
         List<DeliveryWorkbenchPendingOrderResponse> items = new ArrayList<>();
-        for (SalesOrder.Line line : salesOrder.lines()) {
-            BigDecimal shippedQty = DecimalSupport.two(salesOrder.deliveredQuantities()
-                    .getOrDefault(line.itemCode(), DecimalSupport.zero()));
-            BigDecimal pendingQty = DecimalSupport.two(line.orderedQty().subtract(shippedQty));
-            if (pendingQty.compareTo(BigDecimal.ZERO) <= 0) {
-                continue;
+        for (SalesOrder.Item item : salesOrder.items()) {
+            for (SalesOrder.Color color : item.colors()) {
+                BigDecimal shippedQty = DecimalSupport.two(salesOrder.deliveredQuantities()
+                        .getOrDefault(color.itemCode(), DecimalSupport.zero()));
+                BigDecimal pendingQty = DecimalSupport.two(color.orderedQty().subtract(shippedQty));
+                if (pendingQty.compareTo(BigDecimal.ZERO) <= 0) {
+                    continue;
+                }
+                items.add(new DeliveryWorkbenchPendingOrderResponse(
+                        salesOrder.orderNo(),
+                        salesOrder.customerCode(),
+                        color.itemCode(),
+                        itemProductName(item),
+                        normalizeText(color.colorName()),
+                        formatDecimal(color.orderedQty()),
+                        formatDecimal(shippedQty),
+                        formatDecimal(pendingQty),
+                        salesOrder.deliveryDueDate() == null ? null : salesOrder.deliveryDueDate().toString(),
+                        salesOrder.remark(),
+                        salesOrder.status().name()));
             }
-            items.add(new DeliveryWorkbenchPendingOrderResponse(
-                    salesOrder.orderNo(),
-                    salesOrder.customerCode(),
-                    line.itemCode(),
-                    lineProductName(line),
-                    normalizeText(line.colorName()),
-                    formatDecimal(line.orderedQty()),
-                    formatDecimal(shippedQty),
-                    formatDecimal(pendingQty),
-                    salesOrder.deliveryDueDate() == null ? null : salesOrder.deliveryDueDate().toString(),
-                    salesOrder.remark(),
-                    salesOrder.status().name()));
         }
         return items;
     }
@@ -7646,16 +7711,17 @@ public class WorkflowController {
         BigDecimal availableQty = facade.getBatchDeliverableQty(batchLot.batchNo());
         String orderNo = resolveBatchOrderNo(batchLot.itemCode(), salesOrderByNo.values().stream().toList());
         SalesOrder relatedOrder = orderNo.isBlank() ? null : salesOrderByNo.get(orderNo);
-        SalesOrder.Line relatedLine = relatedOrder == null ? null : findLineByItemCode(relatedOrder, batchLot.itemCode());
+        SalesOrder.Item relatedItem = relatedOrder == null ? null : findItemByItemCode(relatedOrder, batchLot.itemCode());
+        SalesOrder.Color relatedColor = relatedItem == null ? null : findColor(relatedItem, batchLot.itemCode());
         return new DeliveryWorkbenchBatchLotResponse(
                 batchLot.batchNo(),
                 orderNo,
                 batchLot.itemCode(),
                 batchLot.warehouseCode(),
-                relatedLine == null ? "" : resolveBatchProcessType(batchLot.batchNo(), deliveryWorkbenchTasks),
-                relatedLine == null ? "" : resolveBatchOutsourceFactory(batchLot.batchNo(), deliveryWorkbenchTasks),
-                relatedLine == null ? "" : lineProductName(relatedLine),
-                relatedLine == null ? "" : normalizeText(relatedLine.colorName()),
+                relatedItem == null ? "" : resolveBatchProcessType(batchLot.batchNo(), deliveryWorkbenchTasks),
+                relatedItem == null ? "" : resolveBatchOutsourceFactory(batchLot.batchNo(), deliveryWorkbenchTasks),
+                relatedItem == null ? "" : itemProductName(relatedItem),
+                relatedColor == null ? "" : normalizeText(relatedColor.colorName()),
                 formatDecimal(availableQty),
                 formatDecimal(stockQty),
                 formatDecimal(pendingReworkQty),
@@ -7996,7 +8062,7 @@ public class WorkflowController {
 
         Map<String, SalesOrder> salesOrdersByNo = new LinkedHashMap<>();
         for (var entity : salesOrders.findAll()) {
-            SalesOrder salesOrder = entity.toDomain();
+            SalesOrder salesOrder = findSalesOrder(entity.orderNo());
             salesOrdersByNo.put(salesOrder.orderNo(), salesOrder);
         }
 
@@ -8329,9 +8395,7 @@ public class WorkflowController {
         return orderNos.stream()
                 .filter(orderNo -> orderNo != null && !orderNo.isBlank())
                 .map(orderNo -> {
-                    SalesOrder salesOrder = salesOrders.findById(orderNo)
-                            .map(entity -> entity.toDomain())
-                            .orElse(null);
+                    SalesOrder salesOrder = findSalesOrder(orderNo);
                     BigDecimal revenue = invoices.stream()
                             .filter(record -> record.salesOrderNo().equals(orderNo))
                             .map(InvoiceRecord::amount)
@@ -9468,26 +9532,37 @@ public class WorkflowController {
     }
 
     private String buildSalesItemSummary(SalesOrder order) {
-        if (order.lines().isEmpty()) {
+        if (order.items().isEmpty()) {
             return "";
         }
-        if (order.lines().size() == 1) {
-            return formatLineSummary(order.lines().get(0));
+        if (order.items().size() == 1) {
+            return formatItemSummary(order.items().get(0));
         }
-        return formatLineSummary(order.lines().get(0)) + " 等 " + order.lines().size() + " 款";
+        return formatItemSummary(order.items().get(0)) + " 等 " + order.items().size() + " 款";
     }
 
-    private SalesOrder.Line findLineByItemCode(SalesOrder order, String itemCode) {
-        return order.lines().stream()
-                .filter(line -> line.itemCode().equals(itemCode))
+    private SalesOrder.Item findItemByItemCode(SalesOrder order, String itemCode) {
+        return order.items().stream()
+                .filter(item -> item.colors().stream().anyMatch(color -> color.itemCode().equals(itemCode)))
                 .findFirst()
-                .orElse(order.lines().isEmpty() ? null : order.lines().get(0));
+                .orElse(order.items().isEmpty() ? null : order.items().get(0));
     }
 
-    private String formatLineSummary(SalesOrder.Line line) {
-        String productName = lineProductName(line);
-        String colorName = normalizeText(line.colorName());
-        String colorCode = normalizeText(line.colorCode());
+    private SalesOrder.Color findColor(SalesOrder.Item item, String itemCode) {
+        return item.colors().stream()
+                .filter(color -> color.itemCode().equals(itemCode))
+                .findFirst()
+                .orElse(item.colors().isEmpty() ? null : item.colors().get(0));
+    }
+
+    private String formatItemSummary(SalesOrder.Item item) {
+        String productName = itemProductName(item);
+        if (item.colors().isEmpty()) {
+            return productName;
+        }
+        SalesOrder.Color first = item.colors().get(0);
+        String colorName = normalizeText(first.colorName());
+        String colorCode = normalizeText(first.colorCode());
         if (colorName.isBlank()) {
             return productName;
         }
@@ -9497,9 +9572,9 @@ public class WorkflowController {
         return productName + " / " + colorName + " (" + colorCode + ")";
     }
 
-    private String lineProductName(SalesOrder.Line line) {
-        String productName = normalizeText(line.productName());
-        return productName.isBlank() ? line.itemCode() : productName;
+    private String itemProductName(SalesOrder.Item item) {
+        String productName = normalizeText(item.productName());
+        return productName.isBlank() ? item.styleNo() : productName;
     }
 
     private String buildColorDisplay(String colorName, String colorCode) {
@@ -9528,22 +9603,21 @@ public class WorkflowController {
             return task.itemCode();
         }
 
-        SalesOrder.Line line = findLineByItemCode(salesOrder, inbound.itemCode());
-        return line == null ? inbound.itemCode() : lineProductName(line);
+        SalesOrder.Item item = findItemByItemCode(salesOrder, inbound.itemCode());
+        return item == null ? inbound.itemCode() : itemProductName(item);
     }
 
     private DyeingTaskExportContext loadDyeingTaskExportContext(String taskNo) {
         ProductionTask task = productionTasks.findById(taskNo)
                 .map(entity -> entity.toDomain())
                 .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "PRODUCTION_TASK_NOT_FOUND", "生产任务不存在: " + taskNo));
-        SalesOrder salesOrder = salesOrders.findById(task.salesOrderNo())
-                .map(entity -> entity.toDomain())
-                .orElseThrow(() -> new ApiException(HttpStatus.NOT_FOUND, "SALES_ORDER_NOT_FOUND", "销售订单不存在: " + task.salesOrderNo()));
-        SalesOrder.Line line = findLineByItemCode(salesOrder, task.itemCode());
+        SalesOrder salesOrder = requireSalesOrder(task.salesOrderNo());
+        SalesOrder.Item item = findItemByItemCode(salesOrder, task.itemCode());
+        SalesOrder.Color color = item == null ? null : findColor(item, task.itemCode());
         List<OutsourceProcessReport> dyeingReports = task.processReports().stream()
                 .filter(report -> report.processType() == ProcessType.DYEING)
                 .toList();
-        return new DyeingTaskExportContext(task, salesOrder, line, dyeingReports);
+        return new DyeingTaskExportContext(task, salesOrder, item, color, dyeingReports);
     }
 
     private String normalizeText(String value) {
@@ -9620,13 +9694,15 @@ public class WorkflowController {
     private record DyeingTaskExportContext(
             ProductionTask task,
             SalesOrder salesOrder,
-            SalesOrder.Line line,
+            SalesOrder.Item item,
+            SalesOrder.Color color,
             List<OutsourceProcessReport> dyeingReports) {
     }
 
     private BigDecimal sumOrderedQty(SalesOrder order) {
-        return order.lines().stream()
-                .map(SalesOrder.Line::orderedQty)
+        return order.items().stream()
+                .flatMap(item -> item.colors().stream())
+                .map(SalesOrder.Color::orderedQty)
                 .reduce(DecimalSupport.zero(), (left, right) -> DecimalSupport.two(left.add(right)));
     }
 
@@ -9762,7 +9838,7 @@ public class WorkflowController {
     private String resolveBatchOrderNo(String itemCode, List<SalesOrder> salesOrders) {
         List<String> matchedOrderNos = salesOrders.stream()
                 .filter(this::supportsDeliveryWorkbench)
-                .filter(order -> order.lines().stream().anyMatch(line -> itemCode.equals(line.itemCode())))
+                .filter(order -> order.items().stream().flatMap(item -> item.colors().stream()).anyMatch(color -> itemCode.equals(color.itemCode())))
                 .map(SalesOrder::orderNo)
                 .distinct()
                 .toList();
@@ -10061,12 +10137,20 @@ public class WorkflowController {
             @DecimalMin("0.01") BigDecimal orderWeightKg,
             @DecimalMin("0.01") BigDecimal orderAmount,
             String remark,
-            @NotEmpty List<@Valid SalesOrderLineRequest> lines) {
+            @NotEmpty List<@Valid SalesOrderItemRequest> items) {
     }
 
-    public record SalesOrderLineRequest(
-            @NotBlank String itemCode,
+    public record SalesOrderItemRequest(
+            @NotBlank String styleNo,
+            String fabricType,
+            String yarnSpec,
+            String process,
             String productName,
+            @NotEmpty List<@Valid SalesOrderColorRequest> colors) {
+    }
+
+    public record SalesOrderColorRequest(
+            @NotBlank String itemCode,
             String colorName,
             String colorCode,
             @NotNull @DecimalMin("0.01") BigDecimal orderedQty,
@@ -10455,7 +10539,7 @@ public class WorkflowController {
             String orderAmount,
             String remark,
             SalesOrder.Status status,
-            List<SalesOrder.Line> lines) {
+            List<SalesOrder.Item> items) {
     }
 
     public record PlanningConfirmationResponse(

@@ -28,15 +28,21 @@ import com.textile.erp.domain.SalesOrder;
 import com.textile.erp.domain.StockLedgerEntry;
 import com.textile.erp.shared.DecimalSupport;
 import java.math.BigDecimal;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 import org.springframework.context.annotation.Primary;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 
 @Primary
 @Repository
 public class JpaTextileErpStore implements TextileErpStore {
 
     private final SalesOrderEntityRepository salesOrders;
+    private final SalesOrderItemEntityRepository salesOrderItems;
+    private final SalesOrderColorEntityRepository salesOrderColors;
     private final ProductionTaskEntityRepository productionTasks;
     private final ProductionAssignmentEntityRepository productionAssignments;
     private final LossReviewEntityRepository lossReviews;
@@ -65,6 +71,8 @@ public class JpaTextileErpStore implements TextileErpStore {
 
     public JpaTextileErpStore(
             SalesOrderEntityRepository salesOrders,
+            SalesOrderItemEntityRepository salesOrderItems,
+            SalesOrderColorEntityRepository salesOrderColors,
             ProductionTaskEntityRepository productionTasks,
             ProductionAssignmentEntityRepository productionAssignments,
             LossReviewEntityRepository lossReviews,
@@ -91,6 +99,8 @@ public class JpaTextileErpStore implements TextileErpStore {
             BatchDeliveryRequestRecordEntityRepository batchDeliveryRequestRecords,
             DeliveryOrderEntityRepository deliveryOrders) {
         this.salesOrders = salesOrders;
+        this.salesOrderItems = salesOrderItems;
+        this.salesOrderColors = salesOrderColors;
         this.productionTasks = productionTasks;
         this.productionAssignments = productionAssignments;
         this.lossReviews = lossReviews;
@@ -131,15 +141,61 @@ public class JpaTextileErpStore implements TextileErpStore {
     }
 
     @Override
+    @Transactional
     public void saveSalesOrder(SalesOrder salesOrder) {
         salesOrders.save(SalesOrderEntity.fromDomain(salesOrder));
+        replaceSalesOrderItems(salesOrder);
+    }
+
+    private void replaceSalesOrderItems(SalesOrder salesOrder) {
+        List<SalesOrderItemEntity> existingItems = salesOrderItems.findByOrderNoOrderBySortOrderAscIdAsc(salesOrder.orderNo());
+        List<Long> existingItemIds = existingItems.stream().map(SalesOrderItemEntity::id).toList();
+        if (!existingItemIds.isEmpty()) {
+            salesOrderColors.deleteByItemIdIn(existingItemIds);
+            salesOrderItems.deleteByOrderNo(salesOrder.orderNo());
+        }
+        int itemSort = 0;
+        for (SalesOrder.Item item : salesOrder.items()) {
+            SalesOrderItemEntity itemEntity = salesOrderItems.save(
+                    SalesOrderItemEntity.fromDomain(salesOrder.orderNo(), item, itemSort++));
+            int colorSort = 0;
+            for (SalesOrder.Color color : item.colors()) {
+                salesOrderColors.save(SalesOrderColorEntity.fromDomain(itemEntity.id(), color, colorSort++));
+            }
+        }
     }
 
     @Override
     public SalesOrder findSalesOrder(String orderNo) {
         return salesOrders.findById(orderNo)
-                .map(SalesOrderEntity::toDomain)
+                .map(entity -> entity.toDomain(loadSalesOrderItems(orderNo)))
                 .orElse(null);
+    }
+
+    private List<SalesOrder.Item> loadSalesOrderItems(String orderNo) {
+        List<SalesOrderItemEntity> itemEntities = salesOrderItems.findByOrderNoOrderBySortOrderAscIdAsc(orderNo);
+        if (itemEntities.isEmpty()) {
+            return List.of();
+        }
+        List<Long> itemIds = itemEntities.stream().map(SalesOrderItemEntity::id).toList();
+        Map<Long, List<SalesOrder.Color>> colorsByItemId = salesOrderColors
+                .findByItemIdInOrderBySortOrderAscIdAsc(itemIds)
+                .stream()
+                .collect(Collectors.groupingBy(
+                        SalesOrderColorEntity::itemId,
+                        Collectors.mapping(SalesOrderColorEntity::toDomain, Collectors.toList())));
+        List<SalesOrder.Item> items = new ArrayList<>();
+        for (SalesOrderItemEntity itemEntity : itemEntities) {
+            List<SalesOrder.Color> colors = colorsByItemId.getOrDefault(itemEntity.id(), List.of());
+            items.add(new SalesOrder.Item(
+                    itemEntity.styleNo(),
+                    itemEntity.fabricType(),
+                    itemEntity.yarnSpec(),
+                    itemEntity.process(),
+                    itemEntity.productName(),
+                    colors));
+        }
+        return items;
     }
 
     @Override

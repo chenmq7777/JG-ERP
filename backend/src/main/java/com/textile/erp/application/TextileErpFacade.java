@@ -89,8 +89,8 @@ public class TextileErpFacade {
             String orderNo,
             String customerCode,
             String salesperson,
-            List<SalesOrder.Line> lines) {
-        return createSalesOrder(orderNo, LocalDate.now(), customerCode, salesperson, null, null, null, "", lines);
+            List<SalesOrder.Item> items) {
+        return createSalesOrder(orderNo, LocalDate.now(), customerCode, salesperson, null, null, null, "", items);
     }
 
     public SalesOrder createSalesOrder(
@@ -99,8 +99,8 @@ public class TextileErpFacade {
             String customerCode,
             String salesperson,
             LocalDate deliveryDueDate,
-            List<SalesOrder.Line> lines) {
-        return createSalesOrder(orderNo, orderDate, customerCode, salesperson, deliveryDueDate, null, null, "", lines);
+            List<SalesOrder.Item> items) {
+        return createSalesOrder(orderNo, orderDate, customerCode, salesperson, deliveryDueDate, null, null, "", items);
     }
 
     public SalesOrder createSalesOrder(
@@ -110,8 +110,8 @@ public class TextileErpFacade {
             String salesperson,
             LocalDate deliveryDueDate,
             String remark,
-            List<SalesOrder.Line> lines) {
-        return createSalesOrder(orderNo, orderDate, customerCode, salesperson, deliveryDueDate, null, null, remark, lines);
+            List<SalesOrder.Item> items) {
+        return createSalesOrder(orderNo, orderDate, customerCode, salesperson, deliveryDueDate, null, null, remark, items);
     }
 
     public SalesOrder createSalesOrder(
@@ -123,7 +123,7 @@ public class TextileErpFacade {
             BigDecimal orderWeightKg,
             BigDecimal orderAmount,
             String remark,
-            List<SalesOrder.Line> lines) {
+            List<SalesOrder.Item> items) {
         SalesOrder salesOrder = new SalesOrder(
                 orderNo,
                 orderDate,
@@ -133,7 +133,7 @@ public class TextileErpFacade {
                 orderWeightKg,
                 orderAmount,
                 remark,
-                lines);
+                items);
         store.saveSalesOrder(salesOrder);
         return salesOrder;
     }
@@ -890,13 +890,14 @@ public class TextileErpFacade {
         if (!isDeliverable(salesOrder)) {
             throw new IllegalArgumentException("销售订单未进入可发货状态");
         }
-        SalesOrder.Line line = salesOrder.lines().stream()
+        SalesOrder.Color color = salesOrder.items().stream()
+                .flatMap(item -> item.colors().stream())
                 .filter(candidate -> candidate.itemCode().equals(itemCode))
                 .findFirst()
                 .orElseThrow(() -> new IllegalArgumentException("销售订单缺少物料 " + itemCode));
         BigDecimal deliveredQty = DecimalSupport.two(salesOrder.deliveredQuantities()
                 .getOrDefault(itemCode, DecimalSupport.zero()));
-        BigDecimal pendingQty = DecimalSupport.two(line.orderedQty().subtract(deliveredQty));
+        BigDecimal pendingQty = DecimalSupport.two(color.orderedQty().subtract(deliveredQty));
         BigDecimal requestedQty = allocations.stream()
                 .map(DeliveryAllocation::quantity)
                 .reduce(DecimalSupport.zero(), (left, right) -> DecimalSupport.two(left.add(right)));
@@ -936,7 +937,7 @@ public class TextileErpFacade {
             totalCost = DecimalSupport.two(totalCost.add(allocation.quantity().multiply(batchLot.unitCost())));
         }
 
-        BigDecimal totalRevenue = DecimalSupport.two(shippedQty.multiply(line.unitPrice()));
+        BigDecimal totalRevenue = DecimalSupport.two(shippedQty.multiply(color.unitPrice()));
         salesOrder.registerDelivery(itemCode, shippedQty, LocalDate.now());
         store.saveSalesOrder(salesOrder);
 
@@ -1275,17 +1276,19 @@ public class TextileErpFacade {
         List<ProductionDemand> demands = new ArrayList<>();
         long demandSequence = store.countProductionTasks() + 1;
 
-        for (SalesOrder.Line line : salesOrder.lines()) {
-            BigDecimal inventoryQty = min(line.orderedQty(), getItemAvailableQty(line.itemCode(), "WH-FG"));
-            BigDecimal shortageQty = DecimalSupport.two(line.orderedQty().subtract(inventoryQty));
-            demands.add(new ProductionDemand(
-                    "PD-%03d".formatted(demandSequence++),
-                    salesOrder.orderNo(),
-                    line.itemCode(),
-                    "WH-FG",
-                    DecimalSupport.two(line.orderedQty()),
-                    DecimalSupport.two(inventoryQty),
-                    shortageQty));
+        for (SalesOrder.Item item : salesOrder.items()) {
+            for (SalesOrder.Color color : item.colors()) {
+                BigDecimal inventoryQty = min(color.orderedQty(), getItemAvailableQty(color.itemCode(), "WH-FG"));
+                BigDecimal shortageQty = DecimalSupport.two(color.orderedQty().subtract(inventoryQty));
+                demands.add(new ProductionDemand(
+                        "PD-%03d".formatted(demandSequence++),
+                        salesOrder.orderNo(),
+                        color.itemCode(),
+                        "WH-FG",
+                        DecimalSupport.two(color.orderedQty()),
+                        DecimalSupport.two(inventoryQty),
+                        shortageQty));
+            }
         }
 
         return List.copyOf(demands);
@@ -1476,8 +1479,9 @@ public class TextileErpFacade {
 
     private void validateInvoiceAmountWithinSalesOrderBalance(SalesOrder salesOrder, BigDecimal amount) {
         BigDecimal orderAmount = salesOrder.orderAmount() == null
-                ? salesOrder.lines().stream()
-                        .map(line -> line.orderedQty().multiply(line.unitPrice()))
+                ? salesOrder.items().stream()
+                        .flatMap(item -> item.colors().stream())
+                        .map(color -> color.orderedQty().multiply(color.unitPrice()))
                         .reduce(DecimalSupport.zero(), BigDecimal::add)
                 : salesOrder.orderAmount();
         BigDecimal issuedAmount = store.listInvoiceRecords().stream()
