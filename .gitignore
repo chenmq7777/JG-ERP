@@ -1,0 +1,17 @@
+backend/out/
+backend/target/
+backend/src/main/resources/application-local.yml
+backend/logs/
+backend/*.log
+backend/*.out.log
+backend/*.err.log
+backend/*.pid
+frontend/node_modules/
+frontend/dist/
+frontend/*.log
+frontend/*.out.log
+frontend/*.err.log
+frontend/*.pid
+.idea/
+.vscode/
+.superpowers/

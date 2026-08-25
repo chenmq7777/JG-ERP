@@ -1,0 +1,42 @@
+spring:
+  application:
+    name: textile-erp
+  jackson:
+    time-zone: Asia/Shanghai
+  datasource:
+    url: jdbc:mysql://${DB_HOST:localhost}:${DB_PORT:3306}/${DB_NAME:textile_erp}?useSSL=false&allowPublicKeyRetrieval=true&serverTimezone=Asia/Shanghai&characterEncoding=utf8
+    username: ${DB_USERNAME:textile}
+    password: ${DB_PASSWORD:textile123}
+    driver-class-name: com.mysql.cj.jdbc.Driver
+  jpa:
+    hibernate:
+      ddl-auto: none
+    open-in-view: false
+
+server:
+  port: 8080
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+
+erp:
+  storage:
+    attachment-provider: minio
+  cache:
+    provider: redis
+  database:
+    provider: mysql
+  auth:
+    access-token-ttl: PT30M
+    refresh-token-ttl: P7D
+    sms:
+      code-ttl: PT5M
+      cooldown: PT1M
+      test-mode: false
+    bootstrap-admin:
+      phone:
+      password:
+      display-name:
