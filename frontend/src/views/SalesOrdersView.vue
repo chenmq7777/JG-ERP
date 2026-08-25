@@ -131,8 +131,20 @@
             <el-form-item label="订单号" required>
               <el-input v-model="createForm.orderNo" placeholder="例如 SO-20260609-001" />
             </el-form-item>
-            <el-form-item label="客户编码" required>
-              <el-input v-model="createForm.customerCode" placeholder="例如 CUST-001" />
+            <el-form-item label="客户" required>
+              <el-select
+                v-model="createForm.customerCode"
+                filterable
+                placeholder="选择客户"
+                style="width: 100%"
+              >
+                <el-option
+                  v-for="c in customers"
+                  :key="c.code"
+                  :label="c.name"
+                  :value="c.code"
+                />
+              </el-select>
             </el-form-item>
             <el-form-item label="业务员" required>
               <el-input v-model="createForm.salesperson" placeholder="填写业务员姓名" />
@@ -239,9 +251,11 @@ import { useRoute, useRouter } from "vue-router";
 import {
   createSalesOrder,
   exportSalesWorkbenchWorkbook,
+  fetchCustomers,
   fetchSalesOrdersPage,
   fetchSalesWorkbench,
   importSalesOrders,
+  type Customer,
   type SalesWorkbenchData,
   type SalesWorkbenchOrder
 } from "../api/client";
@@ -278,6 +292,8 @@ const exportingWorkbook = ref(false);
 const submittingCreate = ref(false);
 const submittingImport = ref(false);
 const importInputRef = ref<HTMLInputElement | null>(null);
+
+const customers = ref<Customer[]>([]);
 
 const createForm = reactive<SalesOrderFormState>({
   orderNo: "",
@@ -587,8 +603,17 @@ function readError(error: unknown) {
   return "请求失败";
 }
 
+async function loadCustomers() {
+  try {
+    customers.value = await fetchCustomers();
+  } catch {
+    customers.value = [];
+  }
+}
+
 onMounted(() => {
   void loadWorkbench();
+  void loadCustomers();
 });
 </script>
 

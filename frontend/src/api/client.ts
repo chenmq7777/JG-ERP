@@ -1095,6 +1095,11 @@ export interface SalesOrderLinePayload {
   unitPrice: string;
 }
 
+export interface Customer {
+  code: string;
+  name: string;
+}
+
 export interface CreateSalesOrderPayload {
   orderNo: string;
   orderDate: string;
@@ -1874,6 +1879,20 @@ export async function createLossReview(
 
 export async function createSalesOrder(payload: CreateSalesOrderPayload) {
   const { data } = await api.post("/sales-orders", payload);
+  return data;
+}
+
+export async function fetchCustomers(): Promise<Customer[]> {
+  const { data } = await api.get<Customer[]>("/customers");
+  return data;
+}
+
+export async function createCustomer(payload: {
+  code: string;
+  name: string;
+  remark?: string;
+}): Promise<Customer> {
+  const { data } = await api.post<Customer>("/admin/customers", payload);
   return data;
 }
 

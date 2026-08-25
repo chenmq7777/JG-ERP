@@ -236,8 +236,15 @@
           <el-form-item label="收款单号" required>
             <el-input v-model="receiptForm.receiptNo" placeholder="留空时由系统自动生成，例如 REC-001" />
           </el-form-item>
-          <el-form-item label="客户编码" required>
-            <el-input v-model="receiptForm.customerCode" placeholder="例如 CUST-001" />
+          <el-form-item label="客户" required>
+            <el-select
+              v-model="receiptForm.customerCode"
+              filterable
+              placeholder="选择客户"
+              style="width: 100%"
+            >
+              <el-option v-for="c in customers" :key="c.code" :label="c.name" :value="c.code" />
+            </el-select>
           </el-form-item>
           <el-form-item label="关联发票号" required>
             <el-select
@@ -356,8 +363,15 @@
               />
             </el-select>
           </el-form-item>
-          <el-form-item label="客户编码" required>
-            <el-input v-model="invoiceForm.customerCode" placeholder="例如 CUST-001" />
+          <el-form-item label="客户" required>
+            <el-select
+              v-model="invoiceForm.customerCode"
+              filterable
+              placeholder="选择客户"
+              style="width: 100%"
+            >
+              <el-option v-for="c in customers" :key="c.code" :label="c.name" :value="c.code" />
+            </el-select>
           </el-form-item>
           <el-form-item label="开票日期" required>
             <el-input v-model="invoiceForm.invoiceDate" placeholder="YYYY-MM-DD" />
@@ -386,8 +400,15 @@
           <el-form-item label="承兑单号" required>
             <el-input v-model="acceptanceForm.acceptanceNo" placeholder="留空时由系统自动生成，例如 ACC-001" />
           </el-form-item>
-          <el-form-item label="客户编码" required>
-            <el-input v-model="acceptanceForm.customerCode" placeholder="例如 CUST-001" />
+          <el-form-item label="客户" required>
+            <el-select
+              v-model="acceptanceForm.customerCode"
+              filterable
+              placeholder="选择客户"
+              style="width: 100%"
+            >
+              <el-option v-for="c in customers" :key="c.code" :label="c.name" :value="c.code" />
+            </el-select>
           </el-form-item>
           <el-form-item label="关联发票号" required>
             <el-select
@@ -1649,6 +1670,7 @@ import {
   fetchFinanceDyeingProcessingsPage,
   fetchFinanceFinishingProcessingsPage,
   fetchFinanceCompositeProcessingsPage,
+  fetchCustomers,
   fetchFinanceVoucherLinksPage,
   fetchFinanceReworkSettlementPrintHtml,
   fetchFinanceReceiptPrintHtml,
@@ -1672,6 +1694,7 @@ import {
   type FinanceInvoiceLinkRow,
   type FinanceOrderProfitRow,
   type FinanceVoucherLinkRow,
+  type Customer,
   type SalesWorkbenchOrder,
   type PendingReworkCandidate
 } from "../api/client";
@@ -1764,6 +1787,7 @@ const showReworkSettlements = computed(() => activeChildPath.value === "/finance
 const period = ref(new Date().getFullYear().toString());
 const workbench = ref<FinanceWorkbenchData>(emptyWorkbench);
 const salesWorkbenchOrders = ref<SalesWorkbenchOrder[]>([]);
+const customers = ref<Customer[]>([]);
 const paymentsCurrentPage = ref(1);
 const paymentsPageSize = ref(20);
 const paymentsTotal = ref(0);
@@ -4474,8 +4498,17 @@ function openPrintWindow(html: string) {
   printWindow.focus();
 }
 
+async function loadCustomers() {
+  try {
+    customers.value = await fetchCustomers();
+  } catch {
+    customers.value = [];
+  }
+}
+
 onMounted(() => {
   void loadWorkbench();
+  void loadCustomers();
 });
 
 watch(
