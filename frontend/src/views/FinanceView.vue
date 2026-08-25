@@ -642,7 +642,7 @@
               :class="{ 'is-linked-active': selectedProfitOrderNo === row.orderNo }"
             >
               <td>{{ row.orderNo }}</td>
-              <td>{{ row.customerCode }}</td>
+              <td>{{ row.customerName || row.customerCode }}</td>
               <td>{{ row.revenue }}</td>
               <td>{{ row.cost }}</td>
               <td>{{ row.expense }}</td>
@@ -1150,7 +1150,7 @@
             <tbody>
               <tr v-for="row in filteredReceiptRows" :key="row.receiptNo">
                 <td>{{ row.receiptNo }}</td>
-                <td>{{ row.customerCode }}</td>
+                <td>{{ row.customerName || row.customerCode }}</td>
                 <td>{{ row.relatedInvoiceNo }}</td>
                 <td>{{ row.receiptDate }}</td>
                 <td>{{ row.amount }}</td>
@@ -1385,7 +1385,7 @@
               <tr v-for="row in filteredInvoiceRows" :key="row.invoiceNo" :class="{ 'is-linked-active': selectedInvoiceNo === row.invoiceNo }">
                 <td>{{ row.invoiceNo }}</td>
                 <td>{{ row.salesOrderNo }}</td>
-                <td>{{ row.customerCode }}</td>
+                <td>{{ row.customerName || row.customerCode }}</td>
                 <td>{{ row.invoiceDate }}</td>
                 <td>{{ row.amount }}</td>
                 <td>{{ calculateReceiptAmountByInvoice(row.invoiceNo) }}</td>
@@ -1449,7 +1449,7 @@
             <tbody>
               <tr v-for="row in filteredAcceptanceRows" :key="row.acceptanceNo">
                 <td>{{ row.acceptanceNo }}</td>
-                <td>{{ row.customerCode }}</td>
+                <td>{{ row.customerName || row.customerCode }}</td>
                 <td>{{ row.relatedInvoiceNo }}</td>
                 <td>{{ row.acceptanceDate }}</td>
                 <td>{{ row.dueDate }}</td>

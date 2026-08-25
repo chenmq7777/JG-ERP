@@ -89,7 +89,7 @@
                 >
                   <td>{{ order.orderNo }}</td>
                   <td>{{ formatDisplayValue(order.orderDate) }}</td>
-                  <td>{{ order.customerCode }}</td>
+                  <td>{{ order.customerName || order.customerCode }}</td>
                   <td>{{ order.salesperson }}</td>
                   <td>{{ formatDisplayValue(order.deliveryDueDate) }}</td>
                   <td>{{ formatDisplayValue(order.actualDeliveryDate) }}</td>
@@ -213,7 +213,7 @@
           <div v-if="selectedOrder" class="sales-order-meta">
             <div>选中订单：{{ selectedOrder.orderNo }}</div>
             <div>下单日期：{{ formatDisplayValue(selectedOrder.orderDate) }}</div>
-            <div>客户：{{ selectedOrder.customerCode }}</div>
+            <div>客户：{{ selectedOrder.customerName || selectedOrder.customerCode }}</div>
             <div>总数量：{{ selectedOrder.totalOrderedQty }}</div>
             <div>计划交期：{{ formatDisplayValue(selectedOrder.deliveryDueDate) }}</div>
             <div>实际交期：{{ formatDisplayValue(selectedOrder.actualDeliveryDate) }}</div>

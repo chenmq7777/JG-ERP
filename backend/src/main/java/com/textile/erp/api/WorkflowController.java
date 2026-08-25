@@ -34,6 +34,7 @@ import com.textile.erp.domain.AcceptanceRecord;
 import com.textile.erp.domain.BatchInbound;
 import com.textile.erp.domain.BatchLot;
 import com.textile.erp.domain.CompositeProcessingRecord;
+import com.textile.erp.domain.Customer;
 import com.textile.erp.domain.DeliveryAllocation;
 import com.textile.erp.domain.DeliveryOrder;
 import com.textile.erp.domain.DyeingProcessingRecord;
@@ -89,6 +90,8 @@ import com.textile.erp.infrastructure.persistence.DyeingProcessingRecordEntity;
 import com.textile.erp.infrastructure.persistence.DyeingProcessingRecordEntityRepository;
 import com.textile.erp.infrastructure.persistence.FinishingProcessingRecordEntity;
 import com.textile.erp.infrastructure.persistence.FinishingProcessingRecordEntityRepository;
+import com.textile.erp.infrastructure.persistence.CustomerEntity;
+import com.textile.erp.infrastructure.persistence.CustomerRepository;
 import com.textile.erp.infrastructure.persistence.CompositeProcessingRecordEntity;
 import com.textile.erp.infrastructure.persistence.CompositeProcessingRecordEntityRepository;
 import com.textile.erp.infrastructure.persistence.QualityInspectionEntity;
@@ -221,6 +224,7 @@ public class WorkflowController {
     private final BatchLotEntityRepository batchLots;
     private final DeliveryOrderEntityRepository deliveryOrders;
     private final StockLedgerEntryEntityRepository stockLedgerEntries;
+    private final CustomerRepository customers;
 
     public WorkflowController(
             TextileErpFacade facade,
@@ -270,7 +274,8 @@ public class WorkflowController {
             BatchInboundEntityRepository batchInbounds,
             BatchLotEntityRepository batchLots,
             DeliveryOrderEntityRepository deliveryOrders,
-            StockLedgerEntryEntityRepository stockLedgerEntries) {
+            StockLedgerEntryEntityRepository stockLedgerEntries,
+            CustomerRepository customers) {
         this.facade = facade;
         this.colorInventorySummaryWorkbookExportService = colorInventorySummaryWorkbookExportService;
         this.deliveryOrderWorkbookExportService = deliveryOrderWorkbookExportService;
@@ -319,6 +324,17 @@ public class WorkflowController {
         this.batchLots = batchLots;
         this.deliveryOrders = deliveryOrders;
         this.stockLedgerEntries = stockLedgerEntries;
+        this.customers = customers;
+    }
+
+    private String resolveCustomerName(String code) {
+        if (code == null || code.isBlank()) {
+            return "";
+        }
+        return customers.findById(code)
+                .map(CustomerEntity::toDomain)
+                .map(Customer::name)
+                .orElse(code);
     }
 
     @PostMapping("/inventory/opening-batches")
@@ -362,6 +378,7 @@ public class WorkflowController {
                 salesOrder.orderNo(),
                 salesOrder.orderDate() == null ? null : salesOrder.orderDate().toString(),
                 salesOrder.customerCode(),
+                resolveCustomerName(salesOrder.customerCode()),
                 salesOrder.salesperson(),
                 salesOrder.deliveryDueDate() == null ? null : salesOrder.deliveryDueDate().toString(),
                 salesOrder.actualDeliveryDate() == null ? null : salesOrder.actualDeliveryDate().toString(),
@@ -441,6 +458,7 @@ public class WorkflowController {
                             order.orderNo(),
                             order.orderDate() == null ? null : order.orderDate().toString(),
                             order.customerCode(),
+                            resolveCustomerName(order.customerCode()),
                             order.salesperson(),
                             order.deliveryDueDate() == null ? null : order.deliveryDueDate().toString(),
                             order.actualDeliveryDate() == null ? null : order.actualDeliveryDate().toString(),
@@ -1129,6 +1147,7 @@ public class WorkflowController {
                 .map(record -> new FinanceReceiptResponse(
                         record.receiptNo(),
                         record.customerCode(),
+                        resolveCustomerName(record.customerCode()),
                         record.relatedInvoiceNo(),
                         record.receiptDate().toString(),
                         formatDecimal(record.amount()),
@@ -1182,6 +1201,7 @@ public class WorkflowController {
                         record.invoiceNo(),
                         record.salesOrderNo(),
                         record.customerCode(),
+                        resolveCustomerName(record.customerCode()),
                         record.invoiceDate().toString(),
                         formatDecimal(record.amount()),
                         record.note()))
@@ -1207,6 +1227,7 @@ public class WorkflowController {
                 .map(record -> new FinanceAcceptanceResponse(
                         record.acceptanceNo(),
                         record.customerCode(),
+                        resolveCustomerName(record.customerCode()),
                         record.relatedInvoiceNo(),
                         record.acceptanceDate().toString(),
                         record.dueDate().toString(),
@@ -7271,6 +7292,7 @@ public class WorkflowController {
                     salesOrder.orderNo(),
                     salesOrder.orderDate() == null ? null : salesOrder.orderDate().toString(),
                     salesOrder.customerCode(),
+                    resolveCustomerName(salesOrder.customerCode()),
                     salesOrder.salesperson(),
                     salesOrder.deliveryDueDate() == null ? null : salesOrder.deliveryDueDate().toString(),
                     salesOrder.actualDeliveryDate() == null ? null : salesOrder.actualDeliveryDate().toString(),
@@ -7914,6 +7936,7 @@ public class WorkflowController {
                 salesOrder.orderNo(),
                 salesOrder.orderDate() == null ? null : salesOrder.orderDate().toString(),
                 salesOrder.customerCode(),
+                resolveCustomerName(salesOrder.customerCode()),
                 salesOrder.salesperson(),
                 salesOrder.deliveryDueDate() == null ? null : salesOrder.deliveryDueDate().toString(),
                 salesOrder.remark(),
@@ -8216,6 +8239,7 @@ public class WorkflowController {
                         .map(record -> new FinanceReceiptResponse(
                                 record.receiptNo(),
                                 record.customerCode(),
+                                resolveCustomerName(record.customerCode()),
                                 record.relatedInvoiceNo(),
                                 record.receiptDate().toString(),
                                 formatDecimal(record.amount()),
@@ -8226,6 +8250,7 @@ public class WorkflowController {
                                 record.invoiceNo(),
                                 record.salesOrderNo(),
                                 record.customerCode(),
+                                resolveCustomerName(record.customerCode()),
                                 record.invoiceDate().toString(),
                                 formatDecimal(record.amount()),
                                 record.note()))
@@ -8234,6 +8259,7 @@ public class WorkflowController {
                         .map(record -> new FinanceAcceptanceResponse(
                                 record.acceptanceNo(),
                                 record.customerCode(),
+                                resolveCustomerName(record.customerCode()),
                                 record.relatedInvoiceNo(),
                                 record.acceptanceDate().toString(),
                                 record.dueDate().toString(),
@@ -8345,6 +8371,7 @@ public class WorkflowController {
                     return new OrderProfitRowResponse(
                             orderNo,
                             salesOrder == null ? "—" : salesOrder.customerCode(),
+                            salesOrder == null ? "" : resolveCustomerName(salesOrder.customerCode()),
                             formatDecimal(revenue),
                             formatDecimal(cost),
                             formatDecimal(expense),
@@ -10398,6 +10425,7 @@ public class WorkflowController {
             String orderNo,
             String orderDate,
             String customerCode,
+            String customerName,
             String salesperson,
             String deliveryDueDate,
             String actualDeliveryDate,
@@ -10448,6 +10476,7 @@ public class WorkflowController {
             String orderNo,
             String orderDate,
             String customerCode,
+            String customerName,
             String salesperson,
             String deliveryDueDate,
             String actualDeliveryDate,
@@ -10468,6 +10497,7 @@ public class WorkflowController {
             String orderNo,
             String orderDate,
             String customerCode,
+            String customerName,
             String salesperson,
             String deliveryDueDate,
             String remark,
@@ -10742,6 +10772,7 @@ public class WorkflowController {
     public record FinanceReceiptResponse(
             String receiptNo,
             String customerCode,
+            String customerName,
             String relatedInvoiceNo,
             String receiptDate,
             String amount,
@@ -10752,6 +10783,7 @@ public class WorkflowController {
             String invoiceNo,
             String salesOrderNo,
             String customerCode,
+            String customerName,
             String invoiceDate,
             String amount,
             String note) {
@@ -10760,6 +10792,7 @@ public class WorkflowController {
     public record FinanceAcceptanceResponse(
             String acceptanceNo,
             String customerCode,
+            String customerName,
             String relatedInvoiceNo,
             String acceptanceDate,
             String dueDate,
@@ -10786,6 +10819,7 @@ public class WorkflowController {
     public record OrderProfitRowResponse(
             String orderNo,
             String customerCode,
+            String customerName,
             String revenue,
             String cost,
             String expense,

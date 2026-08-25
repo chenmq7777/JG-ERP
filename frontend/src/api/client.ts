@@ -133,6 +133,7 @@ export interface SalesWorkbenchOrder {
   orderNo: string;
   orderDate: string | null;
   customerCode: string;
+  customerName: string;
   salesperson: string;
   deliveryDueDate: string | null;
   actualDeliveryDate: string | null;
@@ -891,6 +892,7 @@ export interface FinanceInternalAccountCompositeProcessingImportResult {
 export interface FinanceReceiptRecord {
   receiptNo: string;
   customerCode: string;
+  customerName: string;
   relatedInvoiceNo: string;
   receiptDate: string;
   amount: string;
@@ -901,6 +903,7 @@ export interface FinanceInvoiceRecord {
   invoiceNo: string;
   salesOrderNo: string;
   customerCode: string;
+  customerName: string;
   invoiceDate: string;
   amount: string;
   note: string;
@@ -909,6 +912,7 @@ export interface FinanceInvoiceRecord {
 export interface FinanceAcceptanceRecord {
   acceptanceNo: string;
   customerCode: string;
+  customerName: string;
   relatedInvoiceNo: string;
   acceptanceDate: string;
   dueDate: string;
@@ -1039,6 +1043,7 @@ export async function fetchFinanceCompositeProcessingsPage(
 export interface FinanceOrderProfitRow {
   orderNo: string;
   customerCode: string;
+  customerName: string;
   revenue: string;
   cost: string;
   expense: string;
