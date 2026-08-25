@@ -2,6 +2,7 @@ package com.textile.erp.infrastructure.persistence;
 
 import com.textile.erp.domain.SalesOrder;
 import java.util.Collection;
+import java.util.Optional;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
@@ -15,6 +16,8 @@ public interface SalesOrderEntityRepository extends JpaRepository<SalesOrderEnti
     }
 
     long countBySalesperson(String salesperson);
+
+    Optional<SalesOrderEntity> findTopByOrderNoStartingWithOrderByOrderNoDesc(String prefix);
 
     Page<SalesOrderEntity> findAllByOrderByOrderDateDescOrderNoDesc(Pageable pageable);
 

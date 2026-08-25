@@ -112,6 +112,7 @@ import jakarta.validation.constraints.NotNull;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.Comparator;
@@ -337,6 +338,24 @@ public class WorkflowController {
                 .orElse(code);
     }
 
+    private String generateOrderNo() {
+        String prefix = "SO-" + LocalDate.now().format(DateTimeFormatter.ofPattern("yyyyMMdd")) + "-";
+        return salesOrders.findTopByOrderNoStartingWithOrderByOrderNoDesc(prefix)
+                .map(SalesOrderEntity::toDomain)
+                .map(SalesOrder::orderNo)
+                .map(no -> nextOrderNo(prefix, no))
+                .orElse(prefix + "001");
+    }
+
+    private String nextOrderNo(String prefix, String lastNo) {
+        try {
+            int seq = Integer.parseInt(lastNo.substring(prefix.length()));
+            return prefix + String.format("%03d", seq + 1);
+        } catch (NumberFormatException | IndexOutOfBoundsException exception) {
+            return prefix + "001";
+        }
+    }
+
     @PostMapping("/inventory/opening-batches")
     @ResponseStatus(HttpStatus.CREATED)
     public void registerOpeningBatch(@Valid @RequestBody OpeningBatchRequest request) {
@@ -355,6 +374,9 @@ public class WorkflowController {
     public SalesOrderResponse createSalesOrder(@Valid @RequestBody CreateSalesOrderRequest request) {
         authorizationService.requirePermission("sales-order:create");
         authorizationService.assertSalespersonScope(request.salesperson());
+        String orderNo = request.orderNo() == null || request.orderNo().isBlank()
+                ? generateOrderNo()
+                : request.orderNo().trim();
         List<SalesOrder.Line> lines = request.lines().stream()
                 .map(line -> new SalesOrder.Line(
                         line.itemCode(),
@@ -365,7 +387,7 @@ public class WorkflowController {
                         line.unitPrice()))
                 .toList();
         SalesOrder salesOrder = facade.createSalesOrder(
-                request.orderNo(),
+                orderNo,
                 request.orderDate(),
                 request.customerCode(),
                 request.salesperson(),
@@ -10031,7 +10053,7 @@ public class WorkflowController {
     }
 
     public record CreateSalesOrderRequest(
-            @NotBlank String orderNo,
+            String orderNo,
             LocalDate orderDate,
             @NotBlank String customerCode,
             @NotBlank String salesperson,

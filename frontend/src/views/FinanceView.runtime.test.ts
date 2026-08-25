@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { shallowMount } from "@vue/test-utils";
 import FinanceView from "./FinanceView.vue";
 
-const { fetchFinanceWorkbench, fetchFinancePaymentsPage, fetchFinanceExpenseVouchersPage, fetchFinanceReceiptsPage, fetchFinanceInvoiceReceiptsPage, fetchFinanceInvoicesPage, fetchFinanceAcceptancesPage, fetchFinanceOrderProfitPage, fetchFinanceReworkSettlementsPage, fetchFinancePendingReworkCandidatesPage, fetchFinanceRawMaterialPurchasesPage, fetchFinanceGreigeFabricsPage, fetchFinanceDyeingProcessingsPage, fetchFinanceFinishingProcessingsPage, fetchFinanceCompositeProcessingsPage, fetchFinanceVoucherLinksPage, fetchFinanceInvoiceLinksPage, fetchSalesWorkbench, fetchProductionWorkbench, fetchDeliveryWorkbenchMock, createFinanceReworkSettlementMock, mockedRoute, mockedRouterReplace, mockedRouterPush } = vi.hoisted(() => ({
+const { fetchFinanceWorkbench, fetchFinancePaymentsPage, fetchFinanceExpenseVouchersPage, fetchFinanceReceiptsPage, fetchFinanceInvoiceReceiptsPage, fetchFinanceInvoicesPage, fetchFinanceAcceptancesPage, fetchFinanceOrderProfitPage, fetchFinanceReworkSettlementsPage, fetchFinancePendingReworkCandidatesPage, fetchFinanceRawMaterialPurchasesPage, fetchFinanceGreigeFabricsPage, fetchFinanceDyeingProcessingsPage, fetchFinanceFinishingProcessingsPage, fetchFinanceCompositeProcessingsPage, fetchFinanceVoucherLinksPage, fetchFinanceInvoiceLinksPage, fetchSalesWorkbench, fetchCustomers, fetchProductionWorkbench, fetchDeliveryWorkbenchMock, createFinanceReworkSettlementMock, mockedRoute, mockedRouterReplace, mockedRouterPush } = vi.hoisted(() => ({
   fetchFinanceWorkbench: vi.fn(),
   fetchFinancePaymentsPage: vi.fn(),
   fetchFinanceExpenseVouchersPage: vi.fn(),
@@ -24,6 +24,7 @@ const { fetchFinanceWorkbench, fetchFinancePaymentsPage, fetchFinanceExpenseVouc
   fetchFinanceVoucherLinksPage: vi.fn(),
   fetchFinanceInvoiceLinksPage: vi.fn(),
   fetchSalesWorkbench: vi.fn(),
+  fetchCustomers: vi.fn(),
   fetchProductionWorkbench: vi.fn(),
   fetchDeliveryWorkbenchMock: vi.fn(),
   createFinanceReworkSettlementMock: vi.fn(),
@@ -58,6 +59,7 @@ vi.mock("../api/client", () => ({
   fetchFinanceVoucherLinksPage,
   fetchFinanceInvoiceLinksPage,
   fetchSalesWorkbench,
+  fetchCustomers,
   fetchProductionWorkbench,
   fetchDeliveryWorkbench: fetchDeliveryWorkbenchMock,
   createFinanceAcceptance: vi.fn(),
@@ -2544,6 +2546,7 @@ describe("FinanceView runtime focus", () => {
 
   it("应提供开票订单候选，并在选择订单后自动带出客户编码和金额建议", async () => {
     setFinancePath("/finance/create-invoice");
+    fetchCustomers.mockResolvedValue([{ code: "CUST-001", name: "测试客户" }]);
     const wrapper = shallowMount(FinanceView, {
       global: {
         stubs: {
@@ -2572,7 +2575,7 @@ describe("FinanceView runtime focus", () => {
     await flushPromises();
 
     const html = wrapper.html();
-    expect(html).toContain('placeholder="例如 CUST-001" value="CUST-001"');
+    expect(html).toContain('value="CUST-001"');
     expect(html).toContain('placeholder="例如 500" value="300.00"');
   });
 

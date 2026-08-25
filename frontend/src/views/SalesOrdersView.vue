@@ -128,8 +128,8 @@
             </div>
           </header>
           <el-form label-position="top" @submit.prevent>
-            <el-form-item label="订单号" required>
-              <el-input v-model="createForm.orderNo" placeholder="例如 SO-20260609-001" />
+            <el-form-item label="订单号">
+              <el-input v-model="createForm.orderNo" placeholder="保存时自动生成" disabled />
             </el-form-item>
             <el-form-item label="客户" required>
               <el-select

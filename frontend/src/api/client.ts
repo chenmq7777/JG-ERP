@@ -1106,7 +1106,7 @@ export interface Customer {
 }
 
 export interface CreateSalesOrderPayload {
-  orderNo: string;
+  orderNo?: string;
   orderDate: string;
   customerCode: string;
   salesperson: string;

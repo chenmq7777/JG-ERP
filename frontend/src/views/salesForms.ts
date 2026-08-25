@@ -5,7 +5,6 @@ export type SalesOrderFormState = CreateSalesOrderPayload;
 export function buildSalesOrderSubmission(
   form: SalesOrderFormState
 ): CreateSalesOrderPayload {
-  const orderNo = requireText("订单号", form.orderNo);
   const orderDate = requireText("下单日期", form.orderDate);
   const customerCode = requireText("客户编码", form.customerCode);
   const salesperson = requireText("业务员", form.salesperson);
@@ -28,7 +27,6 @@ export function buildSalesOrderSubmission(
   }));
 
   return {
-    orderNo,
     orderDate,
     customerCode,
     salesperson,
