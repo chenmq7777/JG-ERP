@@ -28,7 +28,19 @@ public final class TextileErpWorkflowTest {
                 "SO-001",
                 "CUST-001",
                 "业务员A",
-                List.of(new SalesOrder.Line("SKU-FABRIC-001", new BigDecimal("100"), new BigDecimal("50"))));
+                List.of(new SalesOrder.Item(
+                        "SKU-FABRIC-001",
+                        "",
+                        "",
+                        "",
+                        "",
+                        List.of(new SalesOrder.Color(
+                                "SKU-FABRIC-001",
+                                "",
+                                "",
+                                new BigDecimal("100"),
+                                new BigDecimal("50"),
+                                null)))));
 
         facade.confirmPlanning(salesOrder.orderNo(), "理单员A", "已核对库存缺口");
 
