@@ -13,18 +13,29 @@ export function buildSalesOrderSubmission(
   const orderAmount = normalizeOptionalPositiveNumber("订单金额", form.orderAmount);
   const remark = normalizeOptionalText(form.remark);
 
-  if (form.lines.length === 0) {
-    throw new Error("请至少填写一条订单明细");
+  if (form.items.length === 0) {
+    throw new Error("请至少填写一款订单明细");
   }
 
-  const lines = form.lines.map((line, index) => ({
-    itemCode: requireText(`第 ${index + 1} 行物料编码`, line.itemCode),
-    productName: requireText(`第 ${index + 1} 行产品名`, line.productName),
-    colorName: requireText(`第 ${index + 1} 行颜色`, line.colorName),
-    colorCode: requireText(`第 ${index + 1} 行色号`, line.colorCode),
-    orderedQty: requirePositiveNumber(`第 ${index + 1} 行下单数量`, line.orderedQty),
-    unitPrice: requirePositiveNumber(`第 ${index + 1} 行单价`, line.unitPrice)
-  }));
+  const items = form.items.map((item, itemIndex) => {
+    if (item.colors.length === 0) {
+      throw new Error(`第 ${itemIndex + 1} 款至少填写一个颜色`);
+    }
+    return {
+      styleNo: requireText(`第 ${itemIndex + 1} 款款式号`, item.styleNo),
+      fabricType: normalizeOptionalText(item.fabricType),
+      yarnSpec: normalizeOptionalText(item.yarnSpec),
+      process: normalizeOptionalText(item.process),
+      productName: requireText(`第 ${itemIndex + 1} 款品名`, item.productName),
+      colors: item.colors.map((color, colorIndex) => ({
+        itemCode: requireText(`第 ${itemIndex + 1} 款第 ${colorIndex + 1} 个颜色物料编码`, color.itemCode),
+        colorName: requireText(`第 ${itemIndex + 1} 款第 ${colorIndex + 1} 个颜色名称`, color.colorName),
+        colorCode: requireText(`第 ${itemIndex + 1} 款第 ${colorIndex + 1} 个色号`, color.colorCode),
+        orderedQty: requirePositiveNumber(`第 ${itemIndex + 1} 款第 ${colorIndex + 1} 个颜色下单数量`, color.orderedQty),
+        unitPrice: requirePositiveNumber(`第 ${itemIndex + 1} 款第 ${colorIndex + 1} 个颜色单价`, color.unitPrice)
+      }))
+    };
+  });
 
   return {
     orderDate,
@@ -34,7 +45,7 @@ export function buildSalesOrderSubmission(
     orderWeightKg,
     orderAmount,
     remark,
-    lines
+    items
   };
 }
 

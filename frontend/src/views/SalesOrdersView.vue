@@ -172,24 +172,43 @@
 
             <div class="sales-line-head">
               <h4>订单明细</h4>
-              <el-button text @click="addLine">新增一行</el-button>
+              <el-button text @click="addItem">新增一款</el-button>
             </div>
 
             <div class="page-stack sales-line-list">
               <div
-                v-for="(line, index) in createForm.lines"
-                :key="`line-${index}`"
-                class="sales-line-row"
+                v-for="(item, itemIndex) in createForm.items"
+                :key="`item-${itemIndex}`"
+                class="sales-item-block"
               >
-                <el-input v-model="line.itemCode" placeholder="物料编码" />
-                <el-input v-model="line.productName" placeholder="产品名" />
-                <el-input v-model="line.colorName" placeholder="颜色" />
-                <el-input v-model="line.colorCode" placeholder="色号" />
-                <el-input v-model="line.orderedQty" placeholder="下单数量" />
-                <el-input v-model="line.unitPrice" placeholder="单价" />
-                <el-button text :disabled="createForm.lines.length === 1" @click="removeLine(index)">
-                  删除
-                </el-button>
+                <div class="sales-item-head">
+                  <span>款式 {{ itemIndex + 1 }}</span>
+                  <el-button text @click="addColor(itemIndex)">新增颜色</el-button>
+                  <el-button text :disabled="createForm.items.length === 1" @click="removeItem(itemIndex)">
+                    删除款式
+                  </el-button>
+                </div>
+                <div class="sales-item-fields">
+                  <el-input v-model="item.styleNo" placeholder="款式号" />
+                  <el-input v-model="item.fabricType" placeholder="布种" />
+                  <el-input v-model="item.yarnSpec" placeholder="纱支规格" />
+                  <el-input v-model="item.process" placeholder="工艺" />
+                  <el-input v-model="item.productName" placeholder="品名" />
+                </div>
+                <div
+                  v-for="(color, colorIndex) in item.colors"
+                  :key="`color-${colorIndex}`"
+                  class="sales-color-row"
+                >
+                  <el-input v-model="color.itemCode" placeholder="物料编码(SKU)" />
+                  <el-input v-model="color.colorName" placeholder="颜色" />
+                  <el-input v-model="color.colorCode" placeholder="色号" />
+                  <el-input v-model="color.orderedQty" placeholder="下单数量" />
+                  <el-input v-model="color.unitPrice" placeholder="单价" />
+                  <el-button text :disabled="item.colors.length === 1" @click="removeColor(itemIndex, colorIndex)">
+                    删除
+                  </el-button>
+                </div>
               </div>
             </div>
 
@@ -304,14 +323,22 @@ const createForm = reactive<SalesOrderFormState>({
   orderWeightKg: "",
   orderAmount: "",
   remark: "",
-  lines: [
+  items: [
     {
-      itemCode: "",
+      styleNo: "",
+      fabricType: "",
+      yarnSpec: "",
+      process: "",
       productName: "",
-      colorName: "",
-      colorCode: "",
-      orderedQty: "",
-      unitPrice: ""
+      colors: [
+        {
+          itemCode: "",
+          colorName: "",
+          colorCode: "",
+          orderedQty: "",
+          unitPrice: ""
+        }
+      ]
     }
   ]
 });
@@ -429,23 +456,53 @@ function resetCreateForm() {
   createForm.orderWeightKg = "";
   createForm.orderAmount = "";
   createForm.remark = "";
-  createForm.lines = [
+  createForm.items = [
     {
-      itemCode: "",
+      styleNo: "",
+      fabricType: "",
+      yarnSpec: "",
+      process: "",
       productName: "",
-      colorName: "",
-      colorCode: "",
-      orderedQty: "",
-      unitPrice: ""
+      colors: [
+        {
+          itemCode: "",
+          colorName: "",
+          colorCode: "",
+          orderedQty: "",
+          unitPrice: ""
+        }
+      ]
     }
   ];
   createError.value = "";
 }
 
-function addLine() {
-  createForm.lines.push({
-    itemCode: "",
+function addItem() {
+  createForm.items.push({
+    styleNo: "",
+    fabricType: "",
+    yarnSpec: "",
+    process: "",
     productName: "",
+    colors: [
+      {
+        itemCode: "",
+        colorName: "",
+        colorCode: "",
+        orderedQty: "",
+        unitPrice: ""
+      }
+    ]
+  });
+}
+
+function removeItem(index: number) {
+  createForm.items.splice(index, 1);
+}
+
+function addColor(itemIndex: number) {
+  createForm.items[itemIndex].colors.push({
+    itemCode: "",
     colorName: "",
     colorCode: "",
     orderedQty: "",
@@ -453,8 +510,8 @@ function addLine() {
   });
 }
 
-function removeLine(index: number) {
-  createForm.lines.splice(index, 1);
+function removeColor(itemIndex: number, colorIndex: number) {
+  createForm.items[itemIndex].colors.splice(colorIndex, 1);
 }
 
 function openImportDialog() {

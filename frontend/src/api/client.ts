@@ -1091,13 +1091,21 @@ export interface CreateProcessReportPayload {
   note: string;
 }
 
-export interface SalesOrderLinePayload {
+export interface SalesOrderColorPayload {
   itemCode: string;
-  productName: string;
   colorName: string;
   colorCode: string;
   orderedQty: string;
   unitPrice: string;
+}
+
+export interface SalesOrderItemPayload {
+  styleNo: string;
+  fabricType: string;
+  yarnSpec: string;
+  process: string;
+  productName: string;
+  colors: SalesOrderColorPayload[];
 }
 
 export interface Customer {
@@ -1114,7 +1122,7 @@ export interface CreateSalesOrderPayload {
   orderWeightKg: string;
   orderAmount: string;
   remark: string;
-  lines: SalesOrderLinePayload[];
+  items: SalesOrderItemPayload[];
 }
 
 export interface CreateProductionAssignmentPayload {

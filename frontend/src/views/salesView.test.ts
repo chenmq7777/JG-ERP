@@ -15,7 +15,8 @@ describe("SalesOrdersView workflow copy", () => {
     expect(salesOrdersViewSource).toContain("订单金额");
     expect(salesOrdersViewSource).toContain("订单备注");
     expect(salesOrdersViewSource).toContain("实际交期");
-    expect(salesOrdersViewSource).toContain("产品名");
+    expect(salesOrdersViewSource).toContain("款式号");
+    expect(salesOrdersViewSource).toContain("品名");
     expect(salesOrdersViewSource).toContain("颜色");
     expect(salesOrdersViewSource).toContain("色号");
   });
